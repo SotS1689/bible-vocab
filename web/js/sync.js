@@ -158,18 +158,19 @@ function ensureMeta() {
     return meta;
 }
 
+let again = false; // a change came in during a sync: go round once more
 let applying = false; // true while sync itself is saving, so its own changes aren't sent back
 let timer = null;
-const later = (ms = 2500) => { clearTimeout(timer); timer = setTimeout(() => { syncNow().catch(() => {}); }, ms); };
+const later = (ms = 10000) => { clearTimeout(timer); timer = setTimeout(() => { syncNow().catch(() => {}); }, ms); };
 
-Store.onChange = (kind, id) => {
-    if (applying || !account()) return;
+Store.onChange = (kind, id) => { // sync's own card writes are quiet, so anything here is the user's
+    if (!account()) return;
     ensureMeta();
     if (kind === "card" && !meta.dirty.includes(id)) meta.dirty.push(id);
     saveMeta();
     later();
 };
-onLocalChange(() => { if (!applying && account()) later(); });
+onLocalChange(() => { if (!account()) return; if (applying) again = true; else later(); });
 
 /** Erase all progress was chosen here: clear the cloud copy too (and so the other devices). */
 export function erased() {
@@ -311,10 +312,10 @@ async function runOnce() {
 }
 
 let running = null;
-let again = false;
+let deleting = false;
 /** Syncs now (or once the sync already under way ends). Resolves true if this device's data changed. */
 export function syncNow() {
-    if (!account()) return Promise.resolve(false);
+    if (!account() || deleting) return Promise.resolve(false);
     if (running) { again = true; return running; }
     clearTimeout(timer);
     status = "syncing";
@@ -374,6 +375,7 @@ export async function signIn() {
 /** Signs out. Everything stays on this device. */
 export async function signOut() {
     clearTimeout(timer);
+    if (meta?.clearPending) await syncNow().catch(() => {}); // finish an erase first, or it could come back
     try { await provider.signOut(); } catch { /* signed out here either way */ }
     const a = account();
     if (a) drop(metaKey(a.uid));
@@ -388,6 +390,8 @@ export async function deleteCloud() {
     const a = account();
     if (!a) return false;
     lastError = "";
+    deleting = true;
+    clearTimeout(timer);
     try {
         if (provider.deleteAccount) await provider.deleteAccount(); // a fresh sign-in first, as Google requires
         const be = await provider.backend(a.uid);
@@ -395,14 +399,17 @@ export async function deleteCloud() {
         await be.deleteMeta();
         if (provider.finishDeleteAccount) await provider.finishDeleteAccount();
     } catch (e) {
+        deleting = false;
         const code = String(e?.code || "");
         if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") return false;
+        drop(metaKey(a.uid)); meta = null; // part may be gone from the cloud: compare everything next time
         lastError = code === "auth/popup-blocked"
             ? "Your browser blocked the sign-in window. Allow pop-ups for this site and try again."
             : "Couldn't remove the synced data just now. Nothing was changed on this device; please try again.";
         emit();
         return false;
     }
+    deleting = false;
     await signOut();
     return true;
 }
@@ -412,6 +419,12 @@ export async function init() {
     const a = account();
     if (!a) return;
     ensureMeta();
+    window.addEventListener("online", () => { if (account()) later(500); });
+    document.addEventListener("visibilitychange", () => {
+        if (!account()) return;
+        if (document.visibilityState === "hidden" && meta && (meta.dirty.length || timer)) later(0); // leaving: send what is waiting
+        else if (document.visibilityState === "visible" && Date.now() - (meta?.lastRun || 0) > 60000) later(500);
+    });
     status = "syncing";
     emit();
     try {
@@ -423,10 +436,6 @@ export async function init() {
         return; // offline: stay signed in, try again later
     }
     syncNow().catch(() => {});
-    window.addEventListener("online", () => { if (account()) later(500); });
-    document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "visible" && account() && Date.now() - (meta?.lastRun || 0) > 60000) later(500);
-    });
 }
 
 /** For tests only: swap the cloud for a stand-in. */

@@ -172,10 +172,10 @@ export const Game = {
         const mine = state;
         state = {
             ...mine,
-            xp: Math.max(mine.xp, +g.xp || 0),
-            best: Math.max(mine.best, +g.best || 0),
-            goalDays: Math.max(mine.goalDays, +g.goalDays || 0),
-            sessions: Math.max(mine.sessions, +g.sessions || 0),
+            xp: Math.max(mine.xp, Math.min(1e9, +g.xp || 0)),
+            best: Math.max(mine.best, Math.min(1e5, +g.best || 0)),
+            goalDays: Math.max(mine.goalDays, Math.min(1e5, +g.goalDays || 0)),
+            sessions: Math.max(mine.sessions, Math.min(1e6, +g.sessions || 0)),
             badges: { ...(g.badges || {}), ...mine.badges },
             goal: !keepGoal && GOAL_CHOICES.includes(+g.goal) ? +g.goal : mine.goal,
             days: {},

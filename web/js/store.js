@@ -25,7 +25,7 @@ export const lsSetMod = (key, at) => { try { localStorage.setItem(PREFIX + "mod:
 export const lsSet = (key, value) => {
     try { localStorage.setItem(PREFIX + key, JSON.stringify(value)); } catch { /* private mode */ }
     if (SYNCED.has(key)) {
-        lsSetMod(key, Date.now());
+        lsSetMod(key, Math.max(Date.now(), lsMod(key) + 1)); // never goes backwards, even if the clock was set back
         if (changeHook) changeHook(key);
     }
 };
