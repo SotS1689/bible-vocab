@@ -84,6 +84,7 @@ function route() {
         return;
     }
     teardownStudy();
+    app.classList.remove("study-screen");
     clearTimeout(calcTimer); calcToken++;   // stop counting for the screen we are leaving
     if (path !== "/deck") draft = null;
     document.title = screen.title;
@@ -169,17 +170,18 @@ function renderHome() {
     const chosen = new Set(Decks.selected());
     app.innerHTML = heroHtml() + `
     <h2>My decks</h2>
-    ${decks.length ? decks.map((d) => `
-    <section class="panel deck" data-id="${d.id}">
-        <label class="deck-head"><input type="checkbox" class="pick" ${chosen.has(d.id) ? "checked" : ""} aria-label="Include ${esc(d.name || passageLabel(d))} in the next session">
-            <span class="deck-name">${esc(d.name || passageLabel(d))}</span></label>
-        <p class="muted small deck-desc">${deckDescription(d)}</p>
-        <p class="deck-stats small" aria-live="polite"><span class="spinner"></span> Counting&hellip;</p>
-        <div class="row deck-actions">
-            <button type="button" class="btn primary" data-study="${d.id}" disabled>Study this deck</button>
-            <button type="button" class="btn" data-edit="${d.id}">Edit</button>
+    ${decks.length ? `<div class="deck-grid">${decks.map((d) => `
+    <section class="deck" data-id="${d.id}" title="${esc(LANG_NAME[d.lang])}: ${esc(passageLabel(d))}">
+        <div class="deck-top">
+            <label class="pick-wrap"><input type="checkbox" class="pick" ${chosen.has(d.id) ? "checked" : ""} aria-label="Include ${esc(d.name || passageLabel(d))} in the next session"></label>
+            <button type="button" class="gear" data-edit="${d.id}" aria-label="Edit deck ${esc(d.name || passageLabel(d))}" title="Edit deck">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </button>
         </div>
-    </section>`).join("") : `<p class="notice">You don't have any decks yet. Press &ldquo;New deck&rdquo; below to choose the words you want to learn.</p>`}
+        <h3 class="deck-name">${esc(d.name || passageLabel(d))}</h3>
+        <div class="deck-stats small" aria-live="polite"><span class="spinner"></span></div>
+        <button type="button" class="btn primary deck-study" data-study="${d.id}" disabled>Study</button>
+    </section>`).join("")}</div>` : `<p class="notice">You don't have any decks yet. Press &ldquo;New deck&rdquo; below to choose the words you want to learn.</p>`}
     <div class="summary-line" id="summary" aria-live="polite"></div>
     <button type="button" class="btn primary block" id="start" disabled>Study selected decks</button>
     <p></p>
@@ -209,8 +211,8 @@ async function loadHomeStats() {
             homeInfo.set(id, info);
             const newToday = Math.min(info.fresh.length, d.perSession);
             stats.innerHTML = info.cards.length
-                ? `<b>${fmt(info.cards.length)}</b> words &middot; <b>${fmt(info.due.length)}</b> due &middot; <b>${fmt(info.fresh.length)}</b> new &middot; ${fmt(info.started)} started`
-                : `No words match. Edit the deck and loosen the limits.`;
+                ? `<span><b>${fmt(info.cards.length)}</b> words</span><span><b>${fmt(info.due.length)}</b> due</span><span><b>${fmt(info.fresh.length)}</b> new</span><span><b>${fmt(info.started)}</b> started</span>`
+                : `<span class="nomatch">No words match. Tap the gear to loosen the limits.</span>`;
             el.querySelector("[data-study]").disabled = info.due.length + newToday === 0;
         } catch (e) {
             if (token !== calcToken) return;
@@ -451,11 +453,20 @@ let busy = false;
 let verseCache = new WeakMap();
 let keyHandler = null;
 
+/** Sizes the study screen to the visible window so Undo and Finish never fall below the fold. */
+function fitStudy() {
+    const h = document.querySelector("header");
+    document.documentElement.style.setProperty("--hdr", (h ? h.offsetHeight : 56) + "px");
+}
+window.addEventListener("resize", fitStudy);
+
 function teardownStudy() {
     if (keyHandler) { document.removeEventListener("keydown", keyHandler); keyHandler = null; }
 }
 
 function renderStudy() {
+    app.classList.add("study-screen");
+    fitStudy();
     app.innerHTML = `
     <div class="study-top">
         <div class="bar" role="progressbar" aria-label="Session progress" id="bar"><i style="width:0%"></i></div>
@@ -721,7 +732,7 @@ function renderSummary() {
     </div>
     <button type="button" class="btn primary block" id="again">Study more</button>
     <p></p>
-    <button type="button" class="btn block" id="done">Back to choices</button>`;
+    <button type="button" class="btn block" id="done">Dashboard</button>`;
     $("#again").addEventListener("click", () => { session = null; location.hash = "#/"; });
     $("#done").addEventListener("click", () => { session = null; location.hash = "#/"; });
 }

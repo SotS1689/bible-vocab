@@ -277,3 +277,32 @@ input[type="text"] { width: 100%; min-height: 44px; padding: 8px 12px; border: 1
 @keyframes flip-in { from { transform: rotateY(-90deg); } to { transform: rotateY(0); } }
 @keyframes card-enter { from { opacity: 0; transform: translateY(14px) scale(0.97); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .card.flip-out, .card.flip-in, .card.enter { animation: none; } }
+
+/* ---- dashboard: deck tiles ---- */
+.deck-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; align-items: stretch; }
+.deck { position: relative; min-height: 10.5rem; display: flex; flex-direction: column; padding: 6px 10px 10px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 14px; margin: 0; min-width: 0; }
+.deck-top { display: flex; justify-content: space-between; align-items: center; margin: 0 -6px; }
+.pick-wrap { display: grid; place-items: center; width: 44px; height: 44px; cursor: pointer; }
+.pick-wrap input { width: 22px; height: 22px; }
+.gear { display: grid; place-items: center; width: 44px; height: 44px; border: 0; background: none; color: var(--text-2); cursor: pointer; border-radius: 50%; }
+.gear svg { width: 20px; height: 20px; }
+.gear:hover, .gear:focus-visible { color: var(--text); background: var(--surface-2); }
+.deck-name { margin: 0 0 6px; font-size: 1rem; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.deck-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; margin: 0 0 8px; color: var(--text-2); font-size: 0.8rem; }
+.deck-stats b { color: var(--text); font-variant-numeric: tabular-nums; }
+.deck-stats .nomatch { grid-column: 1 / -1; }
+.deck-study { margin-top: auto; min-height: 44px; padding: 6px 10px; }
+
+/* ---- study screen fits the window: no scrolling ---- */
+#app.study-screen { display: flex; flex-direction: column;
+    --safe: calc(env(safe-area-inset-top) + env(safe-area-inset-bottom));
+    height: calc(100vh - var(--hdr, 56px) - var(--safe)); height: calc(100dvh - var(--hdr, 56px) - var(--safe)); padding-top: 8px; padding-bottom: 8px; }
+#app.study-screen .study-top { margin-bottom: 8px; }
+#app.study-screen .card-wrap { flex: 1 1 0; min-height: 0; display: flex; }
+#app.study-screen .card { flex: 1; min-height: 0; overflow-y: auto; justify-content: safe center; padding-top: 34px; }
+#app.study-screen .tap-hint { margin: 6px 0 0; font-size: 0.8rem; min-height: 1.2em; }
+#app.study-screen .grade-row { margin-top: 6px; }
+#app.study-screen .grade-row .btn { min-height: 52px; }
+#app.study-screen .study-actions { margin-top: 2px; }
+#app.study-screen .linkish { padding: 6px 4px; }
