@@ -180,7 +180,7 @@ function renderHome() {
         </div>
         <h3 class="deck-name">${esc(d.name || passageLabel(d))}</h3>
         <div class="deck-stats small" aria-live="polite"><span class="spinner"></span></div>
-        <button type="button" class="btn primary deck-study" data-study="${d.id}" disabled>Study</button>
+        <button type="button" class="btn primary deck-study" data-study="${d.id}" aria-label="Study ${esc(d.name || passageLabel(d))}" disabled>Study</button>
     </section>`).join("")}</div>` : `<p class="notice">You don't have any decks yet. Press &ldquo;New deck&rdquo; below to choose the words you want to learn.</p>`}
     <div class="summary-line" id="summary" aria-live="polite"></div>
     <button type="button" class="btn primary block" id="start" disabled>Study selected decks</button>
@@ -567,11 +567,11 @@ function showCard() {
     const el = $("#card");
     if (!session.queue.length) { finishSession(); return; }
     const c = session.queue[0];
+    cancelFlip();
     flipped = false;
-    flipping = false;
     el.className = "card enter";
     el.style.transform = "";
-    setTimeout(() => el.classList.remove("enter"), 220);
+    enterTimer = setTimeout(() => el.classList.remove("enter"), 220);
     el.innerHTML = frontHtml(c);
     $("#hint").textContent = HINT;
     $("#undo").disabled = !session.history.length;
@@ -582,7 +582,29 @@ function showCard() {
 const HINT = "Tap the card to flip it. Swipe right if you knew it, left if you didn't.";
 const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)");
 let flipping = false;
+let flipTimers = [];
+let enterTimer = null;
+let pendingSwap = null;
 const FLIP_MS = 150;
+
+function cancelFlip() {
+    flipTimers.forEach(clearTimeout); flipTimers = [];
+    clearTimeout(enterTimer);
+    pendingSwap = null;
+    flipping = false;
+}
+
+/** If a flip is still turning, finish it at once (used before grading or dragging). */
+function settleFlip() {
+    if (!flipping) return;
+    const swap = pendingSwap;
+    flipTimers.forEach(clearTimeout); flipTimers = [];
+    pendingSwap = null;
+    flipping = false;
+    if (swap) swap();
+    const el = $("#card");
+    if (el) el.classList.remove("flip-out", "flip-in");
+}
 
 /** Turns the card over: it spins edge-on, the other side is swapped in, then it spins back. */
 function flip() {
@@ -591,27 +613,32 @@ function flip() {
     const c = session.queue[0];
     const toBack = !flipped;
     const swap = () => {
-        if (!session || session.queue[0] !== c) { flipping = false; return; }
+        if (!session || session.queue[0] !== c) return;
         flipped = toBack;
         el.innerHTML = toBack ? backHtml(c) : frontHtml(c);
         if (toBack) fillVerse(c, c);
     };
     if (REDUCED.matches) { swap(); return; }
     flipping = true;
-    el.classList.remove("flip-in");
+    pendingSwap = swap;
+    clearTimeout(enterTimer);
+    el.classList.remove("enter", "flip-in");
     el.classList.add("flip-out");
-    setTimeout(() => {
+    flipTimers.push(setTimeout(() => {
+        pendingSwap = null;
         swap();
         el.classList.remove("flip-out");
         el.classList.add("flip-in");
-        setTimeout(() => { el.classList.remove("flip-in"); flipping = false; }, FLIP_MS);
-    }, FLIP_MS);
+        flipTimers.push(setTimeout(() => { el.classList.remove("flip-in"); flipping = false; }, FLIP_MS));
+    }, FLIP_MS));
 }
 
 function attachSwipe(el) {
     let sx = 0, sy = 0, dx = 0, id = null, dragging = false;
     el.addEventListener("pointerdown", (e) => {
         if (busy) return;
+        settleFlip();
+        el.classList.remove("enter");
         sx = e.clientX; sy = e.clientY; dx = 0; id = e.pointerId; dragging = false;
     });
     el.addEventListener("pointermove", (e) => {
@@ -635,7 +662,7 @@ function attachSwipe(el) {
         el.classList.remove("dragging", "tint-right", "tint-left");
         if (dragging) {
             dragging = false;
-            if (Math.abs(dx) > 90) { gradeCard(dx > 0, true); return; }
+            if (Math.abs(dx) > 90) { gradeCard(dx > 0, true).then((ok) => { if (!ok) el.style.transform = ""; }); return; }
             el.style.transform = "";
         } else if (e.type === "pointerup" && Math.abs(e.clientX - sx) < 10 && Math.abs(e.clientY - sy) < 10) {
             flip();
@@ -646,9 +673,12 @@ function attachSwipe(el) {
 }
 
 async function gradeCard(known, bySwipe) {
-    if (busy || flipping || !session || !session.queue.length) return;
+    if (busy || !session || !session.queue.length) return false;
+    settleFlip();
     busy = true;
     const el = $("#card");
+    el.classList.remove("enter");
+    clearTimeout(enterTimer);
     const c = session.queue[0];
     const prev = (await Store.getCards([c.id])).get(c.id) || null;
     session.history.push({
@@ -676,6 +706,7 @@ async function gradeCard(known, bySwipe) {
     el.style.transform = "";
     el.classList.add(known ? "fly-right" : "fly-left");
     setTimeout(() => (session && location.hash === "#/study" ? showCard() : null), 190);
+    return true;
 }
 
 async function undoLast() {

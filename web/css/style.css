@@ -300,7 +300,8 @@ input[type="text"] { width: 100%; min-height: 44px; padding: 8px 12px; border: 1
     height: calc(100vh - var(--hdr, 56px) - var(--safe)); height: calc(100dvh - var(--hdr, 56px) - var(--safe)); padding-top: 8px; padding-bottom: 8px; }
 #app.study-screen .study-top { margin-bottom: 8px; }
 #app.study-screen .card-wrap { flex: 1 1 0; min-height: 0; display: flex; }
-#app.study-screen .card { flex: 1; min-height: 0; overflow-y: auto; justify-content: safe center; padding-top: 34px; }
+#app.study-screen .card { flex: 1; min-height: 0; overflow-y: auto; justify-content: flex-start; padding-top: 34px; gap: 8px; }
+#app.study-screen .card::before, #app.study-screen .card::after { content: ""; flex: 1 0 0; }
 #app.study-screen .tap-hint { margin: 6px 0 0; font-size: 0.8rem; min-height: 1.2em; }
 #app.study-screen .grade-row { margin-top: 6px; }
 #app.study-screen .grade-row .btn { min-height: 52px; }
