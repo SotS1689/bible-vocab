@@ -3,6 +3,7 @@ import { Store, lsGet, lsSet } from "./store.js";
 import { grade, isDue, stage, newCard } from "./srs.js";
 import { decode, posLabel } from "./morph.js";
 import { initSupport, track } from "./support.js";
+import { Decks } from "./decks.js";
 import { Game, BADGES, GOAL_CHOICES, levelTitle, levelStart, XP_KNOWN } from "./game.js";
 
 const app = document.getElementById("app");
@@ -57,21 +58,17 @@ function celebrate(events) {
 const TESTAMENT = { heb: "Old Testament", grk: "New Testament" };
 const MAX_DUE_PER_SESSION = 100;
 
-const DEFAULTS = {
-    lang: "heb", scope: "Gen", from: 1, to: 11, minFreq: 25, maxFreq: null,
-    basis: "corpus", mode: "lex", names: false, order: "freq", perSession: 10,
-};
-let cfg = { ...DEFAULTS, ...lsGet("settings", {}) };
-const saveCfg = () => lsSet("settings", cfg);
-
 let session = null;     // the study session in progress
-let selection = null;   // result of the latest count on the setup screen
+let draft = null;       // the deck being edited
+let draftIsNew = false;
 let calcToken = 0;
+const deckCache = new Map(); // deck id -> { sig, cards }: the words a deck matches
 
 /* ------------------------------------------------------------------ routing */
 
 const SCREENS = {
-    "/": { title: "Bible Vocab: Hebrew and Greek flashcards", render: renderSetup },
+    "/": { title: "Bible Vocab: Hebrew and Greek flashcards", render: renderHome },
+    "/deck": { title: "Edit deck", render: renderEditor },
     "/study": { title: "Studying", render: renderStudy },
     "/summary": { title: "Session finished", render: renderSummary },
     "/progress": { title: "Progress, backup and about", render: renderProgress },
@@ -79,13 +76,16 @@ const SCREENS = {
 let lastRoute = null;
 
 function route() {
-    const path = location.hash.slice(1) || "/";
+    const full = location.hash.slice(1) || "/";
+    const path = full.startsWith("/deck/") ? "/deck" : full;
     const screen = SCREENS[path] || SCREENS["/"];
     if ((path === "/study" && !session) || (path === "/summary" && !(session && session.finished))) {
         location.hash = "#/";
         return;
     }
     teardownStudy();
+    clearTimeout(calcTimer); calcToken++;   // stop counting for the screen we are leaving
+    if (path !== "/deck") draft = null;
     document.title = screen.title;
     window.scrollTo(0, 0);
     screen.render();
@@ -96,25 +96,198 @@ function route() {
 }
 window.addEventListener("hashchange", route);
 
-/* ------------------------------------------------------------------ setup screen */
+/* ------------------------------------------------------------------ decks: home screen */
 
-function setupHtml() {
-    const books = Data.booksFor(cfg.lang);
-    const info = Data.bookInfo(cfg.scope);
-    const all = cfg.scope === "all";
+const LANG_NAME = { heb: "Hebrew", grk: "Greek" };
+const sigOf = (d) => JSON.stringify([d.lang, d.scope, d.from, d.to, d.corpusMin, d.corpusMax, d.passMin, d.passMax, d.mode, d.names, d.order]);
+
+function freqText(d) {
+    const t = TESTAMENT[d.lang];
+    const parts = [];
+    const range = (min, max) => (max != null ? (min > 1 ? `${fmt(min)}–${fmt(max)} times` : `up to ${fmt(max)} times`) : `${fmt(min)}+ times`);
+    if (d.corpusMin > 1 || d.corpusMax != null) parts.push(`used ${range(d.corpusMin, d.corpusMax)} in the ${t}`);
+    if (d.scope !== "all" && (d.passMin > 1 || d.passMax != null)) parts.push(`${range(d.passMin, d.passMax)} in ${passageLabel(d)}`);
+    return parts.length ? parts.join(" and ") : "all words";
+}
+const deckDescription = (d) => `${LANG_NAME[d.lang]} &middot; ${esc(passageLabel(d))} &middot; ${esc(freqText(d))} &middot; ${d.mode === "lex" ? "dictionary form" : "form in the passage"}`;
+
+/** The words a deck matches, with this device's progress: { cards, due, fresh, later, started } */
+async function deckInfo(d, onProgress) {
+    const sig = sigOf(d);
+    let hit = deckCache.get(d.id);
+    if (!hit || hit.sig !== sig) {
+        hit = { sig, cards: await buildSelection(d, onProgress) };
+        deckCache.set(d.id, hit);
+    }
+    const cards = hit.cards;
+    const recs = await Store.getCards(cards.map((c) => c.id));
+    const now = Date.now();
+    const due = [], fresh = [];
+    let later = 0, waiting = 0;
+    for (const c of cards) {
+        const r = recs.get(c.id);
+        if (!r) fresh.push(c);
+        else if (isDue(r, now)) due.push({ ...c, rec: r });
+        else if (r.reps === 0) waiting++;
+        else later++;
+    }
+    due.sort((a, b) => a.rec.due - b.rec.due);
+    return { cards, due, fresh, later: later + waiting, started: cards.length - fresh.length };
+}
+
+const homeInfo = new Map(); // deck id -> info, for the screen that is showing
+
+function sessionPlan(ids) {
+    const due = new Map(), fresh = new Map();
+    for (const id of ids) {
+        const d = Decks.get(id), info = homeInfo.get(id);
+        if (!d || !info) continue;
+        const tag = (c) => ({ ...c, deckLabel: passageLabel(d), whole: d.scope === "all" });
+        info.due.forEach((c) => { if (!due.has(c.id)) due.set(c.id, tag(c)); });
+        info.fresh.slice(0, d.perSession).forEach((c) => { if (!fresh.has(c.id)) fresh.set(c.id, tag(c)); });
+    }
+    const dueList = [...due.values()].sort((a, b) => a.rec.due - b.rec.due).slice(0, MAX_DUE_PER_SESSION);
+    const freshList = [...fresh.values()].filter((c) => !due.has(c.id));
+    return { due: dueList, fresh: freshList };
+}
+
+function repairDecks() {
+    for (const d of Decks.all()) {
+        const info = Data.bookInfo(d.scope);
+        if (d.scope !== "all" && (!info || info.lang !== d.lang)) { d.scope = "all"; d.from = 1; d.to = null; }
+        else if (d.scope !== "all") {
+            const n = info.chapters.length;
+            d.from = Math.min(d.from, n); d.to = d.to == null ? null : Math.min(Math.max(d.from, d.to), n);
+        }
+    }
+}
+
+function renderHome() {
+    homeInfo.clear();
+    repairDecks();
+    const decks = Decks.all();
+    const chosen = new Set(Decks.selected());
+    app.innerHTML = heroHtml() + `
+    <h2>My decks</h2>
+    ${decks.length ? decks.map((d) => `
+    <section class="panel deck" data-id="${d.id}">
+        <label class="deck-head"><input type="checkbox" class="pick" ${chosen.has(d.id) ? "checked" : ""} aria-label="Include ${esc(d.name || passageLabel(d))} in the next session">
+            <span class="deck-name">${esc(d.name || passageLabel(d))}</span></label>
+        <p class="muted small deck-desc">${deckDescription(d)}</p>
+        <p class="deck-stats small" aria-live="polite"><span class="spinner"></span> Counting&hellip;</p>
+        <div class="row deck-actions">
+            <button type="button" class="btn primary" data-study="${d.id}" disabled>Study this deck</button>
+            <button type="button" class="btn" data-edit="${d.id}">Edit</button>
+        </div>
+    </section>`).join("") : `<p class="notice">You don't have any decks yet. Make one to start.</p>`}
+    <div class="summary-line" id="summary" aria-live="polite"></div>
+    <button type="button" class="btn primary block" id="start" disabled>Study selected decks</button>
+    <p></p>
+    <button type="button" class="btn block" id="newdeck">+ New deck</button>
+    <p class="status" id="status"></p>`;
+    $("#newdeck").addEventListener("click", () => { location.hash = "#/deck/new"; });
+    $("#start").addEventListener("click", () => startSession(Decks.selected().filter((id) => chosenNow().has(id))));
+    app.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => { location.hash = "#/deck/" + b.dataset.edit; }));
+    app.querySelectorAll("[data-study]").forEach((b) => b.addEventListener("click", () => startSession([b.dataset.study])));
+    app.querySelectorAll(".pick").forEach((c) => c.addEventListener("change", () => {
+        Decks.setSelected([...chosenNow()]);
+        updateHomeTotal();
+    }));
+    loadHomeStats();
+}
+
+const chosenNow = () => new Set([...app.querySelectorAll(".deck")].filter((el) => el.querySelector(".pick").checked).map((el) => el.dataset.id));
+
+async function loadHomeStats() {
+    const token = ++calcToken;
+    for (const el of app.querySelectorAll(".deck")) {
+        const id = el.dataset.id, d = Decks.get(id);
+        const stats = el.querySelector(".deck-stats");
+        try {
+            const info = await deckInfo(d, (i, n, name) => { if (token === calcToken && name) stats.innerHTML = `<span class="spinner"></span> Loading ${esc(name)}…`; });
+            if (token !== calcToken) return;
+            homeInfo.set(id, info);
+            const newToday = Math.min(info.fresh.length, d.perSession);
+            stats.innerHTML = info.cards.length
+                ? `<b>${fmt(info.cards.length)}</b> words &middot; <b>${fmt(info.due.length)}</b> due &middot; <b>${fmt(info.fresh.length)}</b> new &middot; ${fmt(info.started)} started`
+                : `No words match. Edit the deck and loosen the limits.`;
+            el.querySelector("[data-study]").disabled = info.due.length + newToday === 0;
+        } catch (e) {
+            if (token !== calcToken) return;
+            stats.innerHTML = `<span class="status err">${esc(e.message)}</span>`;
+        }
+        if (token !== calcToken) return;
+        updateHomeTotal();
+    }
+}
+
+function updateHomeTotal() {
+    const sum = $("#summary"), start = $("#start");
+    if (!sum || !start) return;
+    const ids = [...chosenNow()];
+    const plan = sessionPlan(ids);
+    const n = plan.due.length + plan.fresh.length;
+    sum.innerHTML = ids.length
+        ? (n ? `${plural(ids.length, "deck")} selected: <strong>${plural(n, "card")}</strong> this session (${fmt(plan.due.length)} due, ${fmt(plan.fresh.length)} new).`
+             : "Nothing is due in the selected decks right now. Come back later, or raise the new words per session in a deck.")
+        : "Tick one or more decks to study them together.";
+    start.disabled = n === 0;
+}
+
+/* ------------------------------------------------------------------ decks: editor */
+
+function renderEditor() {
+    const id = location.hash.slice(7);
+    if (id === "new") {
+        if (!draft || !draftIsNew) { draft = Decks.blank(); draftIsNew = true; draft.corpusMin = 25; }
+    } else if (!draft || draft.id !== id || draftIsNew) {
+        const d = Decks.get(id);
+        if (!d) { location.hash = "#/"; return; }
+        draft = { ...d }; draftIsNew = false;
+    }
+    normalizeDraft();
+    app.innerHTML = editorHtml();
+    wireEditor();
+    refreshSummary();
+}
+
+function normalizeDraft() {
+    const d = draft;
+    const info = Data.bookInfo(d.scope);
+    if (d.scope !== "all" && (!info || info.lang !== d.lang)) {
+        d.scope = Data.booksFor(d.lang)[0].id; d.from = 1; d.to = null;
+    }
+    if (d.scope === "all") return;
+    const n = Data.bookInfo(d.scope).chapters.length;
+    d.from = Math.min(Math.max(1, d.from || 1), n);
+    d.to = Math.min(Math.max(d.from, d.to || n), n);
+}
+
+function editorHtml() {
+    const d = draft;
+    const books = Data.booksFor(d.lang);
+    const info = Data.bookInfo(d.scope);
+    const all = d.scope === "all";
     const nChapters = info ? info.chapters.length : 0;
     const opts = (from, to, sel) => {
         let h = "";
         for (let i = from; i <= to; i++) h += `<option value="${i}"${i === sel ? " selected" : ""}>${i}</option>`;
         return h;
     };
-    const testament = TESTAMENT[cfg.lang];
+    const t = TESTAMENT[d.lang];
+    const numRow = (idMin, idMax, min, max) => `<div class="row">
+        <div class="field"><label for="${idMin}">at least</label><input id="${idMin}" type="number" inputmode="numeric" min="1" value="${min}"></div>
+        <div class="field"><label for="${idMax}">at most</label><input id="${idMax}" type="number" inputmode="numeric" min="1" value="${max ?? ""}" placeholder="no limit"></div></div>`;
     return `
+    <h2>${draftIsNew ? "New deck" : "Edit deck"}</h2>
+    <section class="panel">
+        <div class="field"><label for="dname">Deck name</label><input id="dname" type="text" maxlength="60" value="${esc(d.name)}" placeholder="e.g. Genesis 1–11, common words"></div>
+    </section>
     <section class="panel">
         <h3>Language</h3>
         <div class="seg" id="lang" role="group" aria-label="Language">
-            <button type="button" data-lang="heb" aria-pressed="${cfg.lang === "heb"}">Hebrew<small>Old Testament</small></button>
-            <button type="button" data-lang="grk" aria-pressed="${cfg.lang === "grk"}">Greek<small>New Testament</small></button>
+            <button type="button" data-lang="heb" aria-pressed="${d.lang === "heb"}">Hebrew<small>Old Testament</small></button>
+            <button type="button" data-lang="grk" aria-pressed="${d.lang === "grk"}">Greek<small>New Testament</small></button>
         </div>
     </section>
     <section class="panel">
@@ -122,37 +295,30 @@ function setupHtml() {
         <div class="field">
             <label for="book">Book</label>
             <select id="book">
-                <option value="all"${all ? " selected" : ""}>Whole ${testament}</option>
-                ${books.map((b) => `<option value="${b.id}"${b.id === cfg.scope ? " selected" : ""}>${esc(b.name)}</option>`).join("")}
+                <option value="all"${all ? " selected" : ""}>Whole ${t}</option>
+                ${books.map((b) => `<option value="${b.id}"${b.id === d.scope ? " selected" : ""}>${esc(b.name)}</option>`).join("")}
             </select>
         </div>
         <div class="row" id="chapters" ${all ? "hidden" : ""}>
-            <div class="field"><label for="from">From chapter</label><select id="from">${opts(1, nChapters, cfg.from)}</select></div>
-            <div class="field"><label for="to">To chapter</label><select id="to">${opts(cfg.from, nChapters, cfg.to)}</select></div>
+            <div class="field"><label for="from">From chapter</label><select id="from">${opts(1, nChapters, d.from)}</select></div>
+            <div class="field"><label for="to">To chapter</label><select id="to">${opts(d.from, nChapters, d.to)}</select></div>
         </div>
     </section>
     <section class="panel">
         <h3>Which words</h3>
-        <div class="row">
-            <div class="field"><label for="min">Used at least (times)</label><input id="min" type="number" inputmode="numeric" min="1" value="${cfg.minFreq}"></div>
-            <div class="field"><label for="max">No more than (optional)</label><input id="max" type="number" inputmode="numeric" min="1" value="${cfg.maxFreq ?? ""}" placeholder="no limit"></div>
-        </div>
-        <div class="field" role="radiogroup" aria-label="Count how often a word is used">
-            <span class="label">Count how often a word is used&hellip;</span>
-            <label class="choice"><input type="radio" name="basis" value="corpus" ${cfg.basis === "corpus" ? "checked" : ""}>
-                <span>in the whole ${testament}<small>A word used 40 times in the ${testament} counts as 40, wherever it appears.</small></span></label>
-            <label class="choice"><input type="radio" name="basis" value="passage" ${cfg.basis === "passage" ? "checked" : ""} ${all ? "disabled" : ""}>
-                <span>in the passage I chose<small>${all ? "Choose a book above to use this." : "Only the uses inside the chapters above are counted."}</small></span></label>
-        </div>
-        <label class="choice"><input type="checkbox" id="names" ${cfg.names ? "checked" : ""}>
+        <p class="muted small">Set a limit on either or both. Leave a box empty for no limit. For example: at least 100 times in the ${t} and at least 10 times in ${all ? "your passage" : esc(passageLabel(d))}.</p>
+        <div class="freq-block"><span class="label">Times used in the whole ${t}</span>${numRow("cmin", "cmax", d.corpusMin, d.corpusMax)}</div>
+        ${all ? `<p class="muted small">Choose a single book above to also set a limit for the passage.</p>`
+              : `<div class="freq-block"><span class="label">Times used in ${esc(passageLabel(d))}</span>${numRow("pmin", "pmax", d.passMin, d.passMax)}</div>`}
+        <label class="choice"><input type="checkbox" id="names" ${d.names ? "checked" : ""}>
             <span>Include names of people and places</span></label>
     </section>
     <section class="panel">
         <h3>Quiz me on</h3>
         <div role="radiogroup" aria-label="What to be tested on">
-            <label class="choice"><input type="radio" name="mode" value="lex" ${cfg.mode === "lex" ? "checked" : ""}>
+            <label class="choice"><input type="radio" name="mode" value="lex" ${d.mode === "lex" ? "checked" : ""}>
                 <span>The dictionary form<small>One card for each word, as a dictionary lists it.</small></span></label>
-            <label class="choice"><input type="radio" name="mode" value="form" ${cfg.mode === "form" ? "checked" : ""}>
+            <label class="choice"><input type="radio" name="mode" value="form" ${d.mode === "form" ? "checked" : ""}>
                 <span>The word as it appears in the passage<small>The exact form found in the verse, with its grammar on the back.</small></span></label>
         </div>
     </section>
@@ -160,70 +326,72 @@ function setupHtml() {
         <h3>Each session</h3>
         <div class="row">
             <div class="field"><label for="order">Order of new words</label>
-                <select id="order"><option value="freq"${cfg.order === "freq" ? " selected" : ""}>Most common first</option>
-                <option value="text"${cfg.order === "text" ? " selected" : ""}>In the order of the passage</option></select></div>
+                <select id="order"><option value="freq"${d.order === "freq" ? " selected" : ""}>Most common first</option>
+                <option value="text"${d.order === "text" ? " selected" : ""}>In the order of the passage</option></select></div>
             <div class="field"><label for="per">New words per session</label>
-                <select id="per">${[5, 10, 15, 20, 30, 50].map((n) => `<option value="${n}"${n === cfg.perSession ? " selected" : ""}>${n}</option>`).join("")}</select></div>
+                <select id="per">${[5, 10, 15, 20, 30, 50].map((n) => `<option value="${n}"${n === d.perSession ? " selected" : ""}>${n}</option>`).join("")}</select></div>
         </div>
     </section>
     <div class="summary-line" id="summary" aria-live="polite">Counting&hellip;</div>
-    <button type="button" class="btn primary block" id="start" disabled>Start studying</button>
+    <button type="button" class="btn primary block" id="save">Save deck</button>
+    <p></p>
+    <button type="button" class="btn block" id="cancel">Cancel</button>
+    ${draftIsNew ? "" : `<p><button type="button" class="linkish" id="delete">Delete this deck</button></p>`}
     <p class="status" id="status"></p>`;
 }
 
-function renderSetup() {
-    app.innerHTML = heroHtml() + setupHtml();
-    wireSetup();
-    refreshSummary();
-}
-
-function normalizeScope() {
-    const info = Data.bookInfo(cfg.scope);
-    if (cfg.scope !== "all" && (!info || info.lang !== cfg.lang)) {
-        cfg.scope = Data.booksFor(cfg.lang)[0].id;
-        cfg.from = 1;
-        cfg.to = null;
-    }
-    if (cfg.scope === "all") { cfg.basis = "corpus"; return; }
-    const n = Data.bookInfo(cfg.scope).chapters.length;
-    cfg.from = Math.min(Math.max(1, cfg.from || 1), n);
-    cfg.to = Math.min(Math.max(cfg.from, cfg.to || n), n);
-}
-
-function wireSetup() {
+function wireEditor() {
+    const d = draft;
+    $("#dname").addEventListener("input", (e) => { d.name = e.target.value; });
     $("#lang").addEventListener("click", (e) => {
         const b = e.target.closest("button[data-lang]");
-        if (!b || b.dataset.lang === cfg.lang) return;
-        cfg.lang = b.dataset.lang;
-        cfg.scope = Data.booksFor(cfg.lang)[0].id;
-        cfg.from = 1; cfg.to = null;
-        normalizeScope(); saveCfg(); renderSetup();
+        if (!b || b.dataset.lang === d.lang) return;
+        d.lang = b.dataset.lang;
+        d.scope = Data.booksFor(d.lang)[0].id; d.from = 1; d.to = null;
+        normalizeDraft(); rerenderEditor();
     });
-    $("#book").addEventListener("change", (e) => {
-        cfg.scope = e.target.value;
-        cfg.from = 1; cfg.to = null;
-        normalizeScope(); saveCfg(); renderSetup();
-    });
+    $("#book").addEventListener("change", (e) => { d.scope = e.target.value; d.from = 1; d.to = null; normalizeDraft(); rerenderEditor(); });
     const chapterChange = () => {
-        cfg.from = Number($("#from").value);
-        cfg.to = Number($("#to").value);
-        if (cfg.to < cfg.from) cfg.to = cfg.from;
-        saveCfg(); renderSetup();
+        d.from = Number($("#from").value); d.to = Number($("#to").value);
+        if (d.to < d.from) d.to = d.from;
+        rerenderEditor();
     };
     if ($("#from")) { $("#from").addEventListener("change", chapterChange); $("#to").addEventListener("change", chapterChange); }
-    const numberInput = (id, key, nullable) => $(id).addEventListener("input", (e) => {
+    const numberInput = (id, key, nullable) => { const el = $(id); if (!el) return; el.addEventListener("input", (e) => {
         const v = e.target.value.trim();
-        cfg[key] = v === "" ? (nullable ? null : 1) : Math.max(1, Math.floor(Number(v)) || 1);
-        saveCfg(); refreshSummary();
+        d[key] = v === "" ? (nullable ? null : 1) : Math.max(1, Math.floor(Number(v)) || 1);
+        refreshSummary();
+    }); };
+    numberInput("#cmin", "corpusMin", false); numberInput("#cmax", "corpusMax", true);
+    numberInput("#pmin", "passMin", false); numberInput("#pmax", "passMax", true);
+    app.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener("change", () => { d.mode = r.value; refreshSummary(); }));
+    $("#names").addEventListener("change", (e) => { d.names = e.target.checked; refreshSummary(); });
+    $("#order").addEventListener("change", (e) => { d.order = e.target.value; });
+    $("#per").addEventListener("change", (e) => { d.perSession = Number(e.target.value); });
+    $("#save").addEventListener("click", saveDraft);
+    $("#cancel").addEventListener("click", () => { draft = null; location.hash = "#/"; });
+    if ($("#delete")) $("#delete").addEventListener("click", () => {
+        if (!confirm(`Delete the deck "${d.name || passageLabel(d)}"? Your progress on its words is kept.`)) return;
+        Decks.remove(d.id); deckCache.delete(d.id); draft = null; track("deck_deleted"); location.hash = "#/";
     });
-    numberInput("#min", "minFreq", false);
-    numberInput("#max", "maxFreq", true);
-    app.querySelectorAll('input[name="basis"]').forEach((r) => r.addEventListener("change", () => { cfg.basis = r.value; saveCfg(); refreshSummary(); }));
-    app.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener("change", () => { cfg.mode = r.value; saveCfg(); refreshSummary(); }));
-    $("#names").addEventListener("change", (e) => { cfg.names = e.target.checked; saveCfg(); refreshSummary(); });
-    $("#order").addEventListener("change", (e) => { cfg.order = e.target.value; saveCfg(); refreshSummary(); });
-    $("#per").addEventListener("change", (e) => { cfg.perSession = Number(e.target.value); saveCfg(); refreshSummary(); });
-    $("#start").addEventListener("click", startSession);
+}
+
+function rerenderEditor() { app.innerHTML = editorHtml(); wireEditor(); refreshSummary(); }
+
+function saveDraft() {
+    const d = draft;
+    if ((d.corpusMax != null && d.corpusMax < d.corpusMin) || (d.passMax != null && d.passMax < d.passMin)) {
+        $("#status").className = "status err";
+        $("#status").textContent = "A limit is the wrong way round: \"at most\" is lower than \"at least\".";
+        return;
+    }
+    if (!d.name.trim()) d.name = `${LANG_NAME[d.lang]}: ${passageLabel(d)}`;
+    const wasNew = draftIsNew;
+    Decks.put(d);
+    if (wasNew) Decks.setSelected([...Decks.selected(), d.id]);
+    track(wasNew ? "deck_created" : "deck_saved", { lang: d.lang, mode: d.mode, whole_testament: d.scope === "all", passage_limit: d.passMin > 1 || d.passMax != null, corpus_limit: d.corpusMin > 1 || d.corpusMax != null });
+    draft = null;
+    location.hash = "#/";
 }
 
 let calcTimer = null;
@@ -234,45 +402,26 @@ function refreshSummary() {
 
 async function calcSummary() {
     const token = ++calcToken;
-    const summary = $("#summary"), status = $("#status"), start = $("#start");
-    if (!summary) return;
-    selection = null;
-    start.disabled = true;
-    if (cfg.maxFreq != null && cfg.maxFreq < cfg.minFreq) {
-        summary.textContent = "The most uses is lower than the fewest uses. Please adjust the numbers.";
+    const summary = $("#summary"), status = $("#status");
+    if (!summary || !draft) return;
+    const d = draft;
+    if ((d.corpusMax != null && d.corpusMax < d.corpusMin) || (d.passMax != null && d.passMax < d.passMin)) {
+        summary.textContent = "A limit is the wrong way round: \"at most\" is lower than \"at least\".";
         return;
     }
     status.className = "status";
     try {
-        const cards = await buildSelection(cfg, (i, n, name) => {
+        const cards = await buildSelection(d, (i, n, name) => {
             if (token === calcToken && name) status.innerHTML = `<span class="spinner"></span> Loading ${esc(name)}…`;
         });
         if (token !== calcToken) return;
         const recs = await Store.getCards(cards.map((c) => c.id));
         if (token !== calcToken) return;
-        const now = Date.now();
-        const due = [], fresh = [];
-        let later = 0, waiting = 0;
-        for (const c of cards) {
-            const r = recs.get(c.id);
-            if (!r) fresh.push(c);
-            else if (isDue(r, now)) { c.rec = r; due.push(c); }
-            else if (r.reps === 0) waiting++;
-            else later++;
-        }
-        due.sort((a, b) => a.rec.due - b.rec.due);
-        const newCards = fresh.slice(0, cfg.perSession);
-        selection = { cards, due: due.slice(0, MAX_DUE_PER_SESSION), fresh: newCards };
         status.textContent = "";
-        const total = selection.due.length + selection.fresh.length;
-        const parts = [];
-        parts.push(`<strong>${fmt(cards.length)}</strong> ${cards.length === 1 ? "word matches" : "words match"} in ${esc(passageLabel(cfg))}.`);
-        parts.push(`${fmt(fresh.length)} new, ${fmt(due.length)} due for review, ${fmt(later + waiting)} scheduled for later.`);
-        if (total) parts.push(`This session: <strong>${plural(total, "card")}</strong>.`);
-        else if (cards.length) parts.push("Nothing is due right now. Raise the number of new words per session, or come back later.");
-        else parts.push("Try lowering the minimum number of uses.");
-        summary.innerHTML = parts.join(" ");
-        start.disabled = total === 0;
+        const started = cards.filter((c) => recs.has(c.id)).length;
+        summary.innerHTML = cards.length
+            ? `<strong>${fmt(cards.length)}</strong> ${cards.length === 1 ? "word matches" : "words match"} in ${esc(passageLabel(d))}. You have started ${fmt(started)} of them.`
+            : "No words match. Try loosening the limits.";
     } catch (e) {
         if (token !== calcToken) return;
         summary.textContent = "";
@@ -283,14 +432,17 @@ async function calcSummary() {
 
 /* ------------------------------------------------------------------ study session */
 
-function startSession() {
-    if (!selection) return;
-    const queue = [...selection.due, ...selection.fresh].map((c) => ({ ...c, retry: false }));
+function startSession(ids) {
+    const decks = ids.map((id) => Decks.get(id)).filter(Boolean);
+    const plan = sessionPlan(ids);
+    const queue = [...plan.due, ...plan.fresh].map((c) => ({ ...c, retry: false }));
+    if (!queue.length) return;
     session = {
-        cfg: { ...cfg }, label: passageLabel(cfg), queue, total: queue.length, resolved: 0,
+        label: decks.length === 1 ? (decks[0].name || passageLabel(decks[0])) : plural(decks.length, "deck"),
+        queue, total: queue.length, resolved: 0,
         known: 0, missed: [], history: [], finished: false, start: Date.now(), xp: 0, events: [], earned: [],
     };
-    track("session_start", { lang: cfg.lang, mode: cfg.mode, basis: cfg.basis, whole_testament: cfg.scope === "all", cards: queue.length });
+    track("session_start", { decks: decks.length, cards: queue.length, lang: [...new Set(decks.map((d) => d.lang))].join("+") });
     location.hash = "#/study";
 }
 
@@ -354,10 +506,10 @@ function frontHtml(c) {
 function freqFacts(c) {
     const test = TESTAMENT[c.lang];
     const out = [`<li><b>Used:</b> ${plural(c.corpusFreq, "time")} in the ${test}</li>`];
-    if (session.cfg.scope !== "all") {
-        out.push(`<li>${plural(c.passFreq, "time")} in ${esc(session.label)}</li>`);
+    if (!c.whole) {
+        out.push(`<li>${plural(c.passFreq, "time")} in ${esc(c.deckLabel)}</li>`);
     }
-    if (c.form !== undefined && c.formFreq > 1) out.push(`<li>This exact form: ${plural(c.formFreq, "time")} in the passage</li>`);
+    if (c.form !== undefined && c.formFreq > 1) out.push(`<li>This exact form: ${plural(c.formFreq, "time")} in ${c.whole ? "the " + test : "the passage"}</li>`);
     return out.join("");
 }
 
@@ -505,7 +657,7 @@ async function gradeCard(known, bySwipe) {
         c.retry = true;
         session.queue.splice(Math.min(session.queue.length, 3), 0, c);
     }
-    track("card_graded", { result: known ? "known" : "missed", mode: session.cfg.mode, lang: session.cfg.lang, input: bySwipe ? "swipe" : "button" });
+    track("card_graded", { result: known ? "known" : "missed", mode: c.form !== undefined ? "form" : "lex", lang: c.lang, input: bySwipe ? "swipe" : "button" });
     el.style.transform = "";
     el.classList.add(known ? "fly-right" : "fly-left");
     setTimeout(() => (session && location.hash === "#/study" ? showCard() : null), 190);
@@ -672,6 +824,7 @@ async function renderStats() {
 async function exportBackup() {
     const data = await Store.exportAll();
     data.game = Game.exportData();
+    data.decks = Decks.all();
     const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -693,6 +846,7 @@ async function importBackup(e) {
         const parsed = JSON.parse(await file.text());
         const n = await Store.importAll(parsed);
         Game.importData(parsed.game);
+        Decks.importAll(parsed.decks);
         st.className = "status";
         st.textContent = n ? `Loaded ${plural(n, "card")} from the backup.` : "That backup has nothing newer than what is already here.";
         track("backup_import");
@@ -795,7 +949,6 @@ async function main() {
         app.innerHTML = `<p class="notice status err">${esc(e.message)}</p>`;
         return;
     }
-    normalizeScope();
     initServiceWorker();
     route();
 }

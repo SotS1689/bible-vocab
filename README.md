@@ -93,6 +93,9 @@ Required credit (shown in the app's About/Privacy screen): *Data from STEPBible.
 - Service worker caches the app and, separately, each Bible book once used (about 23 MB for everything raw, about 6 MB compressed). Cache names start with `bible-vocab-` because other apps share the origin.
 - Local use: `python -m http.server 8765` inside `web/`, then open http://localhost:8765/ (add `?nosw` to skip the service worker).
 
+## Decks
+The home screen lists the user's decks. A deck saves: language, book and chapters, two frequency limits (times used in the whole testament, and times used inside the chosen passage; each with at-least and at-most, so "used 100+ times in the OT and 10+ times in Genesis 1–11" is one deck), names on/off, quiz type, order and new words per session. Tick several decks and study them together (due cards are merged, a word in two decks appears once). Decks live in `bv:decks` (device only) and are in the backup file. Two starter decks are made on first run. Code: `web/js/decks.js`, `buildSelection` in `web/js/data.js`.
+
 ## Motivation features
 Points (10 for a card you knew, 2 for trying, +20 for finishing a session of 5+), levels (level n starts at 50·n·(n−1) points), a daily goal (5/10/20/50 cards, default 10), a day streak with rest days (one free to start, one more earned per 7-day streak, up to 2), a week chart and 14 badges. Code: `web/js/game.js`; saved in `bv:game` and included in the backup file. Nothing is sent to analytics except event names (level_up, badge_earned, goal_set).
 

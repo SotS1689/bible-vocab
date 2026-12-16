@@ -8,7 +8,7 @@
 // - bible-vocab-data: the word lists. Each is requested as <file>?v=<data hash>, so unchanged
 //   books stay saved across releases; a changed data set is a new URL, fetched fresh.
 
-const VERSION = "e99f90f805";
+const VERSION = "17d467774f";
 const SHELL_CACHE = `bible-vocab-shell-${VERSION}`;
 const DATA_CACHE = "bible-vocab-data";
 const SHELL = [
@@ -22,6 +22,7 @@ const SHELL = [
     "./js/store.js",
     "./js/support.js",
     "./js/game.js",
+    "./js/decks.js",
     "./manifest.webmanifest",
     "./icons/favicon.png",
     "./icons/icon-192.png",

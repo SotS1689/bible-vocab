@@ -104,22 +104,26 @@ export function cardId(lang, lex, form) {
 }
 
 /**
- * cfg: { lang, scope: "all" | bookCode, from, to, minFreq, maxFreq|null,
- *        basis: "corpus" | "passage", mode: "lex" | "form", names: bool, order: "freq" | "text" }
+ * cfg: { lang, scope: "all" | bookCode, from, to,
+ *        corpusMin, corpusMax|null   (uses in the whole testament),
+ *        passMin, passMax|null       (uses inside the chosen passage; ignored for "all"),
+ *        mode: "lex" | "form", names: bool, order: "freq" | "text" }
  * Returns an array of card descriptions, in study order.
  */
 export async function buildSelection(cfg, onProgress) {
     const lang = cfg.lang;
     const lex = await Data.lexicon(lang);
-    const min = Math.max(1, cfg.minFreq || 1);
-    const max = cfg.maxFreq == null ? Infinity : cfg.maxFreq;
+    const cMin = Math.max(1, cfg.corpusMin || 1);
+    const cMax = cfg.corpusMax == null ? Infinity : cfg.corpusMax;
+    const pMin = Math.max(1, cfg.passMin || 1);
+    const pMax = cfg.passMax == null ? Infinity : cfg.passMax;
     const cards = [];
 
     // Shortcut: whole testament, dictionary form, whole-corpus counts -> no need to read every book.
-    if (cfg.scope === "all" && cfg.mode === "lex" && cfg.basis === "corpus") {
+    if (cfg.scope === "all" && cfg.mode === "lex") {
         lex.forEach((l, i) => {
             if (l.pn && !cfg.names) return;
-            if (l.c < min || l.c > max) return;
+            if (l.c < cMin || l.c > cMax) return; // whole testament: the passage is the corpus
             cards.push({
                 id: cardId(lang, l), lang, lexIdx: i, lex: l, corpusFreq: l.c, passFreq: l.c,
                 occ: { book: l.r[0], ch: l.r[1], v: l.r[2], idx: -1 }, first: i,
@@ -156,15 +160,15 @@ export async function buildSelection(cfg, onProgress) {
         c.corpusFreq = c.lex.c;
         c.passFreq = passCount.get(c.lexIdx);
         if (c.lex.pn && !cfg.names) continue;
-        const f = cfg.basis === "corpus" ? c.corpusFreq : c.passFreq;
-        if (f < min || f > max) continue;
+        if (c.corpusFreq < cMin || c.corpusFreq > cMax) continue;
+        if (cfg.scope !== "all" && (c.passFreq < pMin || c.passFreq > pMax)) continue;
         cards.push(c);
     }
     return orderCards(cards, cfg);
 }
 
 function orderCards(cards, cfg) {
-    const f = (c) => (cfg.basis === "corpus" ? c.corpusFreq : c.passFreq);
+    const f = (c) => (cfg.scope === "all" ? c.corpusFreq : c.passFreq);
     if (cfg.order === "text") cards.sort((a, b) => a.first - b.first);
     else cards.sort((a, b) => f(b) - f(a) || a.first - b.first);
     return cards;

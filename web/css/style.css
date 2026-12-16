@@ -255,3 +255,15 @@ select, input[type="number"] {
 .badge .bi { font-size: 1.5rem; filter: grayscale(1); }
 .badge.got .bi { filter: none; }
 @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+
+/* ---- decks ---- */
+.deck-head { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+.deck-head input { width: 22px; height: 22px; flex: none; }
+.deck-name { font-weight: 600; font-size: 1.1rem; }
+.deck-desc { margin: 0 0 6px; }
+.deck-stats { margin: 0 0 10px; min-height: 1.4em; }
+.deck-actions { gap: 8px; }
+.deck-actions .btn { flex: 1; }
+.freq-block { margin: 12px 0; }
+.freq-block > .label { display: block; font-weight: 600; margin-bottom: 4px; }
+input[type="text"] { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; }
