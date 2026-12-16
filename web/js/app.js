@@ -5,6 +5,7 @@ import { decode, posLabel } from "./morph.js";
 import { initSupport, track } from "./support.js";
 import { Decks } from "./decks.js";
 import { Game, BADGES, GOAL_CHOICES, levelTitle, levelStart, XP_KNOWN } from "./game.js";
+import * as Sync from "./sync.js";
 
 const app = document.getElementById("app");
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -784,11 +785,67 @@ function summaryRewardsHtml(s) {
 
 /* ------------------------------------------------------------------ progress, backup, about */
 
+/* ------------------------------------------------------------------ sync panel (optional sign-in) */
+
+function syncLine(s) {
+    if (s.status === "syncing") return "Syncing\u2026";
+    if (s.status === "offline") return "Offline. It will sync when you're back online.";
+    if (s.status === "error") return s.lastError || "Sync didn't work this time. It will try again.";
+    if (!s.lastRun) return "";
+    const mins = Math.floor((Date.now() - s.lastRun) / 60000);
+    return mins < 1 ? "Synced just now." : mins < 60 ? `Synced ${plural(mins, "minute")} ago.` : `Synced ${new Date(s.lastRun).toLocaleString()}.`;
+}
+
+function syncPanelHtml() {
+    const s = Sync.syncStatus(), a = s.account;
+    if (!a) {
+        return `<h3>Sync between devices</h3>
+        <p class="muted small">Optional. Sign in with Google to keep your progress, points, streak and decks in step on your phone and your computer. The app works the same without it. If you sign in, your study progress is stored in your account and is visible only to you.</p>
+        <button type="button" class="btn primary" id="sync-in">Sign in with Google</button>
+        <p class="status${s.lastError ? " err" : ""}" id="sync-status" role="status">${esc(s.lastError)}</p>`;
+    }
+    return `<h3>Sync between devices</h3>
+        <p>Signed in as <strong>${esc(a.email || a.name || "your Google account")}</strong>.</p>
+        <p class="status${s.status === "error" ? " err" : ""}" id="sync-status" role="status">${esc(syncLine(s))}</p>
+        <div class="row">
+            <button type="button" class="btn" id="sync-now">Sync now</button>
+            <button type="button" class="btn" id="sync-out">Sign out</button>
+        </div>
+        <p class="muted small">Signing out keeps everything on this device.</p>
+        <p><button type="button" class="linkish" id="sync-del">Delete my synced data</button></p>`;
+}
+
+function updateSyncPanel() {
+    const el = $("#sync-panel");
+    if (!el) return;
+    el.innerHTML = syncPanelHtml();
+    const busy = (b, on) => { if (b) b.disabled = on; };
+    const act = async (btn, fn) => { busy(btn, true); try { await fn(); } finally { updateSyncPanel(); } };
+    $("#sync-in")?.addEventListener("click", (e) => act(e.currentTarget, async () => {
+        track("sync_signin");
+        await Sync.signIn();
+    }));
+    $("#sync-now")?.addEventListener("click", (e) => act(e.currentTarget, () => { track("sync_now"); return Sync.syncNow(); }));
+    $("#sync-out")?.addEventListener("click", (e) => act(e.currentTarget, async () => { track("sync_signout"); await Sync.signOut(); }));
+    $("#sync-del")?.addEventListener("click", (e) => {
+        if (!confirm("Delete your synced progress from the cloud and remove your sign-in record? Progress on this device stays. (You will be asked to sign in once more to confirm.)")) return;
+        act(e.currentTarget, async () => { track("sync_delete"); await Sync.deleteCloud(); });
+    });
+}
+
+/** After a sync brought something new in: redraw the screen, unless a study session or the deck editor is open. */
+function refreshAfterSync() {
+    const path = location.hash.slice(1) || "/";
+    if (path === "/") renderHome();
+    else if (path === "/progress") renderProgress();
+}
+
 async function renderProgress() {
     app.innerHTML = `<h2>Progress and backup</h2>${heroHtml()}${gameHtml()}<div class="panel" id="stats"><span class="spinner"></span> Loading&hellip;</div>
+    <section class="panel" id="sync-panel"></section>
     <section class="panel">
         <h3>Back up your progress</h3>
-        <p class="muted small">Your progress is saved only on this device. Save a backup file to move it to another device or keep it safe.</p>
+        <p class="muted small">Your progress is saved on this device. Save a backup file to move it to another device or keep it safe.</p>
         <div class="row">
             <button type="button" class="btn" id="export">Save backup file</button>
             <button type="button" class="btn" id="import">Load backup file</button>
@@ -809,10 +866,13 @@ async function renderProgress() {
     <section class="panel">
         <h3>About and privacy</h3>
         <p><strong>Privacy.</strong> Bible Vocab uses Google Analytics to count visits and see which features get used, so the app can be improved. You don't need an account, and nothing you type into the app is collected. Your data will never be sold or given away.</p>
+        <p class="small muted">If you choose to sign in with Google to sync, your study progress (cards, points, streak and decks) is stored in your account so it can follow you between devices. Only you can see it, and you can delete it from this screen at any time.</p>
         <p class="small muted"><strong>Word data.</strong> Hebrew and Greek texts, word forms, grammar and the Greek glosses are from <a href="https://www.stepbible.org/" target="_blank" rel="noopener">STEP Bible</a> (STEPBible.org), created by Tyndale House, Cambridge, and licensed <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>; see <a href="https://STEPBible.github.io/STEPBible-Data" target="_blank" rel="noopener">STEPBible-Data</a>. The Hebrew text is the Leningrad Codex, prepared by the <a href="https://github.com/openscriptures/morphhb" target="_blank" rel="noopener">OpenScriptures Hebrew Bible</a> project. Hebrew meanings come from the <a href="https://github.com/openscriptures/HebrewLexicon" target="_blank" rel="noopener">OpenScriptures Hebrew Lexicon</a> (built on Brown-Driver-Briggs and Strong's), with some hand-written glosses and English renderings from the STEPBible text. Prefixes and suffixes were joined to their words, and the NA28 text is used for Greek.</p>
         <p class="small muted">Free, with no ads. If it helps you, the heart at the top is the way to support it.</p>
     </section>`;
     renderStats();
+    updateSyncPanel();
+    if (!Sync.account()) Sync.preload();
     app.querySelectorAll("[data-goal]").forEach((b) => b.addEventListener("click", () => {
         Game.setGoal(+b.dataset.goal); track("goal_set", { goal: +b.dataset.goal }); renderProgress();
     }));
@@ -905,9 +965,11 @@ async function importBackup(e) {
 }
 
 async function resetProgress() {
-    if (!confirm("Erase all your Bible Vocab progress on this device? This can't be undone. (Tip: save a backup file first.)")) return;
+    const synced = Sync.account() ? " It will also be erased from your synced account and from your other devices." : "";
+    if (!confirm(`Erase all your Bible Vocab progress on this device?${synced} This can't be undone. (Tip: save a backup file first.)`)) return;
     await Store.clearAll();
     Game.reset();
+    Sync.erased();
     await renderProgress();
     $("#bk-status").className = "status";
     $("#bk-status").textContent = "Progress erased.";
@@ -997,5 +1059,10 @@ async function main() {
     }
     initServiceWorker();
     route();
+    Sync.onSync((s) => {
+        if ($("#sync-panel")) updateSyncPanel();
+        if (s.changed) refreshAfterSync();
+    });
+    Sync.init();
 }
 main();

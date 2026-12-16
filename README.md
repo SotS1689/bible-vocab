@@ -35,8 +35,8 @@ Status: version 1 built and tested locally (Hebrew OT and Greek NT, both countin
 - Hebrew is shown with vowel points; right-to-left layout is handled properly.
 
 ### 5. Progress and data
-- Progress is stored **only on the device** (IndexedDB), nothing sent to a server.
-- Built so **sync can be added later**: all saving goes through one small storage layer, every card record has an ID and a last-changed time, and progress can be exported/imported as a file now.
+- Progress is stored on the device (IndexedDB). Nothing is sent to a server unless the user chooses to sign in for sync (see "Sync" below).
+- Progress can be exported/imported as a file ("Save backup file" / "Load backup file").
 - Backup and restore buttons ("Export progress" / "Import progress") from day one.
 
 ### 6. Counting rules (so the numbers are honest)
@@ -89,7 +89,7 @@ Required credit (shown in the app's About/Privacy screen): *Data from STEPBible.
 - Plain web app (HTML, CSS, JavaScript modules; no build tools), like Let's Sing. Lives in `web/`.
 - `scripts/build_data.py` (Python, standard library only): `python scripts/build_data.py --fetch` downloads the sources into `data/src/` (not committed: the files ask not to be re-posted) and writes `web/data/` (one list per Bible book, one dictionary per language, `books.json` with a data version).
 - `scripts/stamp_sw.py`: run before each release so installed copies update. `scripts/make_icons.py`: draws the icons.
-- `web/js/`: `data.js` (loading, counting, choosing cards), `srs.js` (scheduling), `store.js` (all saving, plus the hook where sync plugs in later), `morph.js` (grammar codes to English), `app.js` (screens), `support.js` (heart and callout).
+- `web/js/`: `data.js` (loading, counting, choosing cards), `srs.js` (scheduling), `store.js` (all saving, plus two small change hooks), `sync.js` (optional Google sign-in and cloud sync), `morph.js` (grammar codes to English), `app.js` (screens), `support.js` (heart and callout).
 - Service worker caches the app and, separately, each Bible book once used (about 23 MB for everything raw, about 6 MB compressed). Cache names start with `bible-vocab-` because other apps share the origin.
 - Local use: `python -m http.server 8765` inside `web/`, then open http://localhost:8765/ (add `?nosw` to skip the service worker).
 
@@ -99,7 +99,16 @@ The home screen lists the user's decks. A deck saves: language, book and chapter
 ## Motivation features
 Points (10 for a card you knew, 2 for trying, +20 for finishing a session of 5+), levels (level n starts at 50·n·(n−1) points), a daily goal (5/10/20/50 cards, default 10), a day streak with rest days (one free to start, one more earned per 7-day streak, up to 2), a week chart and 14 badges. Code: `web/js/game.js`; saved in `bv:game` and included in the backup file. Nothing is sent to analytics except event names (level_up, badge_earned, goal_set).
 
-## Card ids (for future sync)
+## Sync (optional)
+Progress screen, "Sync between devices": sign in with Google and cards, points, streak, daily goal, decks and ticked decks follow the user between devices. Signed out, none of this runs and the Firebase code is never loaded.
+- Cloud: Firebase project `bible-vocab-b436b` (free Spark plan), Authentication (Google only) and Firestore. Data lives at `users/<uid>/cards/<card id>` (one small record per card) and `users/<uid>/meta/state` (points/streak, decks, ticked decks, erase marker). Security rules let a person read and write only their own `users/<uid>` tree.
+- Merging: each card by "latest change wins"; points and streaks keep the larger counts and every badge; deck list and ticked decks take whichever side changed last, or a union if both did (so a deck deleted on one device can come back if the other device had changed decks at the same time). "Erase all my progress" also erases the cloud copy, and other devices follow the next time they sync. Everything from the cloud is cleaned field by field before use.
+- Triggers: sign-in, start-up when signed in, a few seconds after any change, coming back online, returning to the app after a minute.
+- Needs: `taylordrummond.org` and `localhost` in the Firebase authorized domains (done). Sign-in uses a pop-up (the page needs pop-ups allowed); some phone home-screen apps (notably iPhone) may not support that.
+- "Delete my synced data" asks for one more Google sign-in, removes the synced records and the sign-in record, and signs out. Progress on the device stays.
+- Code: `web/js/sync.js`. The Firebase web config in it identifies the project and is not a secret; the rules are what protect the data.
+
+## Card ids (the key for sync)
 A card's id is `<language>:<Strong's number>:<Hebrew consonants or Greek lemma>`, plus `|<form>` for passage-form cards (for example `heb:H0559:אמר`). Sense letters are merged so one dictionary word is one card. Changing the id scheme later would lose saved progress, so keep it.
 
 ## Known limits
@@ -107,7 +116,7 @@ A card's id is `<language>:<Strong's number>:<Hebrew consonants or Greek lemma>`
 - Dictionary-form cards show an example verse from the passage (or the first use in the whole testament); there is no transliteration.
 - One book, or the whole testament, per session; no multi-book passages yet.
 - A few related forms are separate dictionary words (for example Greek "I/me" μέ and ἐγώ, or εἶπον and λέγω), as the source lexicon lists them. Four Hebrew words marked as variant readings (type V, e.g. Psalm 44:14) are left out.
-- LXX, textbook word lists and sync are not built.
+- LXX and textbook word lists are not built.
 - Open-graph/preview image URLs assume the app will live at https://taylordrummond.org/bible-vocab/; change them in `web/index.html` if the repo name differs.
 
 ## Open questions for the pastor

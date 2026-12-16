@@ -3,8 +3,8 @@
 // localStorage as a fallback). Every card record carries `updated` (ms), so a sync
 // adapter can merge two devices by "latest change wins".
 //
-// To add sync later: set Store.sync = { pull(sinceMs) -> cards[], push(cards[]) } and
-// call Store.runSync(). Nothing else in the app needs to change.
+// Optional sync (sync.js) watches for changes through two small hooks: Store.onChange
+// (cards) and onLocalChange (game, decks, ticked decks). Nothing else needs to know.
 
 import { newCard } from "./srs.js";
 
@@ -15,8 +15,19 @@ const FORMAT = "bible-vocab-progress";
 export const lsGet = (key, fallback) => {
     try { return JSON.parse(localStorage.getItem(PREFIX + key)) ?? fallback; } catch { return fallback; }
 };
+// Records worth syncing carry a "last changed" stamp (bv:mod:<key>), so two devices can tell
+// which side changed since they last met.
+const SYNCED = new Set(["game", "decks", "selectedDecks"]);
+let changeHook = null;
+export const onLocalChange = (fn) => { changeHook = fn; };
+export const lsMod = (key) => { try { return +localStorage.getItem(PREFIX + "mod:" + key) || 0; } catch { return 0; } };
+export const lsSetMod = (key, at) => { try { localStorage.setItem(PREFIX + "mod:" + key, String(at)); } catch { /* private mode */ } };
 export const lsSet = (key, value) => {
     try { localStorage.setItem(PREFIX + key, JSON.stringify(value)); } catch { /* private mode */ }
+    if (SYNCED.has(key)) {
+        lsSetMod(key, Date.now());
+        if (changeHook) changeHook(key);
+    }
 };
 
 let dbPromise = null;
@@ -54,7 +65,7 @@ const tx = (db, store, mode, fn) => new Promise((resolve, reject) => {
 const fallbackCards = () => lsGet("cards", {});
 
 export const Store = {
-    sync: null, // { pull(sinceMs), push(cards) } -- see top of file
+    onChange: null, // (kind, id) after a card is saved or deleted; set by sync.js
     persistent: true,
 
     async init() {
@@ -94,15 +105,17 @@ export const Store = {
         return (await tx(db, "cards", "readonly", (s) => s.getAll())) || [];
     },
 
-    async putCard(card) {
+    /** `quiet` is for sync itself, so a card it brings in is not sent straight back. */
+    async putCard(card, quiet = false) {
         const db = await openDb();
         if (!db) {
             const all = fallbackCards();
             all[card.id] = card;
             lsSet("cards", all);
-            return;
+        } else {
+            await tx(db, "cards", "readwrite", (s) => { s.put(card); });
         }
-        await tx(db, "cards", "readwrite", (s) => { s.put(card); });
+        if (!quiet && this.onChange) this.onChange("card", card.id);
     },
 
     async deleteCard(id) {
@@ -150,19 +163,5 @@ export const Store = {
         }
         if (data.settings && !localStorage.getItem(PREFIX + "settings")) lsSet("settings", data.settings);
         return taken;
-    },
-
-    /** Not used yet. Pull newer cards from a sync service, merge, then push local changes. */
-    async runSync() {
-        if (!this.sync) return;
-        const since = lsGet("lastSync", 0);
-        const remote = await this.sync.pull(since);
-        for (const c of remote) {
-            const have = await this.getCard(c.id);
-            if ((c.updated || 0) > (have.updated || 0)) await this.putCard(c);
-        }
-        const local = (await this.allCards()).filter((c) => (c.updated || 0) > since);
-        if (local.length) await this.sync.push(local);
-        lsSet("lastSync", Date.now());
     },
 };

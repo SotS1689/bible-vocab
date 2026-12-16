@@ -167,7 +167,7 @@ export const Game = {
     exportData() { return state; },
 
     /** Merge a backup: keep the larger counts and every badge from both. */
-    importData(g) {
+    importData(g, { keepGoal = false } = {}) {
         if (!g || typeof g !== "object") return;
         const mine = state;
         state = {
@@ -177,7 +177,7 @@ export const Game = {
             goalDays: Math.max(mine.goalDays, +g.goalDays || 0),
             sessions: Math.max(mine.sessions, +g.sessions || 0),
             badges: { ...(g.badges || {}), ...mine.badges },
-            goal: GOAL_CHOICES.includes(+g.goal) ? +g.goal : mine.goal,
+            goal: !keepGoal && GOAL_CHOICES.includes(+g.goal) ? +g.goal : mine.goal,
             days: {},
         };
         for (const [k, v] of Object.entries(g.days || {})) if (/^\d{4}-\d{2}-\d{2}$/.test(k)) state.days[k] = Math.max(0, Math.floor(+v) || 0);

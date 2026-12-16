@@ -48,6 +48,12 @@ export const Decks = {
         return d;
     },
     remove(id) { decks = decks.filter((d) => d.id !== id); save(); },
+    /** Sync: take another device's list as it is (cleaned like anything read from storage). */
+    replaceAll(list) {
+        if (!Array.isArray(list)) return;
+        decks = list.filter((d) => d && typeof d === "object").map((d) => clean(d));
+        save();
+    },
     /** Backup merge: add decks that are not here yet. */
     importAll(list) {
         if (!Array.isArray(list)) return 0;
@@ -64,4 +70,6 @@ export const Decks = {
         return saved === null ? decks.map((d) => d.id) : saved.filter((id) => decks.some((d) => d.id === id));
     },
     setSelected(ids) { lsSet("selectedDecks", ids); },
+    /** The ticked decks as stored (null = never chosen), for sync. */
+    selectedRaw() { return lsGet("selectedDecks", null); },
 };
