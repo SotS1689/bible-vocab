@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <script>
+        // An iPhone home-screen app hides the taylordrummond.org Home link (#home);
+        // other installed copies are caught by the display-mode rule in style.css.
+        if (navigator.standalone) document.documentElement.classList.add("installed");
+        // Remembered light/dark choice, applied before first paint to avoid a flash.
+        try {
+            var t = JSON.parse(localStorage.getItem("bv:theme"));
+            if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+        } catch (e) {}
+    </script>
+    <!-- Google tag (gtag.js) -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-YW31K785WW"></script>
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag(){dataLayer.push(arguments);}
+        gtag('js', new Date());
+        gtag('config', 'G-YW31K785WW');
+    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Bible Vocab: Hebrew and Greek flashcards</title>
+    <meta name="description" content="Free flashcards for biblical Hebrew and Greek vocabulary. Pick a passage or a word frequency, flip the card, swipe to grade yourself, and let spaced repetition do the rest.">
+    <meta name="theme-color" content="#2b4c7e">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Bible Vocab: Hebrew and Greek flashcards">
+    <meta property="og:description" content="Learn the vocabulary of the Hebrew Old Testament and the Greek New Testament. Free, works offline, no ads.">
+    <meta property="og:image" content="https://taylordrummond.org/bible-vocab/icons/og.png">
+    <meta property="og:url" content="https://taylordrummond.org/bible-vocab/">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="icon" href="./icons/favicon.png" type="image/png">
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+    <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+    <header class="topbar">
+        <div class="title-row">
+            <a class="icon-btn" id="home" href="https://taylordrummond.org/" aria-label="Home: taylordrummond.org" title="taylordrummond.org">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8M5 9.5V21h5v-6h4v6h5V9.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </a>
+            <h1 id="page-title"><a href="#/" class="title-link">Bible Vocab</a></h1>
+        </div>
+        <button class="icon-btn" id="install" type="button" aria-label="Install app" title="Install app" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>
+        </button>
+        <a class="icon-btn" id="menu" href="#/progress" aria-label="Progress, backup and about" title="Progress, backup and about">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10h4v10H4zm6 0V4h4v16h-4zm6 0v-7h4v7h-4z"/></svg>
+        </a>
+        <button class="icon-btn" id="theme-toggle" type="button" aria-label="Change theme" title="Change theme">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18V3z"/><circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+        </button>
+        <div class="support-wrap">
+            <a class="icon-btn" id="support" href="https://buymeacoffee.com/taylordrummond"
+               target="_blank" rel="noopener" aria-label="Support" title="Support">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+            </a>
+            <div id="support-callout" role="dialog" aria-label="Support this project">
+                <div class="support-callout-arrow"></div>
+                <p class="support-callout-title">A quick note &mdash;</p>
+                <p class="support-callout-body">This project is built and maintained in spare time so that anyone can use it for free. If it's been a help to you, would you consider supporting it? Every bit keeps it running for the next person too.</p>
+                <div class="support-callout-actions">
+                    <a href="https://buymeacoffee.com/taylordrummond" target="_blank" rel="noopener"
+                       class="support-callout-btn support-callout-btn-primary" data-support="acted">Yes</a>
+                    <button type="button" class="support-callout-btn support-callout-btn-secondary" data-support="later">Maybe later</button>
+                    <button type="button" class="support-callout-btn support-callout-btn-text" data-support="forever">Don't ask again</button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <main id="app" aria-live="polite"></main>
+    <noscript><p class="notice">Bible Vocab needs JavaScript. Please turn it on and reload.</p></noscript>
+
+    <script type="module" src="./js/app.js"></script>
+</body>
+</html>
