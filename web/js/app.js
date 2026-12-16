@@ -464,8 +464,8 @@ function renderStudy() {
     <div class="card-wrap"><div class="card" id="card" role="button" tabindex="0"></div></div>
     <p class="tap-hint" id="hint"></p>
     <div class="grade-row">
-        <button type="button" class="btn miss" id="miss" disabled>&#10007; Didn't know</button>
-        <button type="button" class="btn know" id="know" disabled>&#10003; Knew it</button>
+        <button type="button" class="btn miss" id="miss">&#10007; Didn't know</button>
+        <button type="button" class="btn know" id="know">&#10003; Knew it</button>
     </div>
     <div class="study-actions">
         <button type="button" class="linkish" id="undo">Undo last</button>
@@ -562,14 +562,13 @@ function showCard() {
     el.style.transform = "";
     setTimeout(() => el.classList.remove("enter"), 220);
     el.innerHTML = frontHtml(c);
-    $("#hint").textContent = "Tap the card to flip it";
-    $("#miss").disabled = true;
-    $("#know").disabled = true;
+    $("#hint").textContent = HINT;
     $("#undo").disabled = !session.history.length;
     updateProgress();
     busy = false;
 }
 
+const HINT = "Tap the card to flip it. Swipe right if you knew it, left if you didn't.";
 const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)");
 let flipping = false;
 const FLIP_MS = 150;
@@ -584,9 +583,6 @@ function flip() {
         if (!session || session.queue[0] !== c) { flipping = false; return; }
         flipped = toBack;
         el.innerHTML = toBack ? backHtml(c) : frontHtml(c);
-        $("#hint").textContent = toBack ? "Swipe right if you knew it, left if you didn't" : "Tap the card to flip it";
-        $("#miss").disabled = !toBack;
-        $("#know").disabled = !toBack;
         if (toBack) fillVerse(c, c);
     };
     if (REDUCED.matches) { swap(); return; }
@@ -618,8 +614,8 @@ function attachSwipe(el) {
         }
         if (dragging) {
             el.style.transform = `translateX(${dx}px) rotate(${dx / 18}deg)`;
-            el.classList.toggle("tint-right", flipped && dx > 40);
-            el.classList.toggle("tint-left", flipped && dx < -40);
+            el.classList.toggle("tint-right", dx > 40);
+            el.classList.toggle("tint-left", dx < -40);
         }
     });
     const end = (e) => {
@@ -628,13 +624,8 @@ function attachSwipe(el) {
         el.classList.remove("dragging", "tint-right", "tint-left");
         if (dragging) {
             dragging = false;
-            if (flipped && Math.abs(dx) > 90) { gradeCard(dx > 0, true); return; }
+            if (Math.abs(dx) > 90) { gradeCard(dx > 0, true); return; }
             el.style.transform = "";
-            if (!flipped) {
-                el.classList.add("nudge");
-                $("#hint").textContent = "Flip the card first (tap it), then swipe";
-                setTimeout(() => el.classList.remove("nudge"), 320);
-            }
         } else if (e.type === "pointerup" && Math.abs(e.clientX - sx) < 10 && Math.abs(e.clientY - sy) < 10) {
             flip();
         }
@@ -644,7 +635,7 @@ function attachSwipe(el) {
 }
 
 async function gradeCard(known, bySwipe) {
-    if (!flipped || busy || !session || !session.queue.length) return;
+    if (busy || flipping || !session || !session.queue.length) return;
     busy = true;
     const el = $("#card");
     const c = session.queue[0];
