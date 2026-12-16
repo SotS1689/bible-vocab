@@ -179,7 +179,7 @@ function renderHome() {
             <button type="button" class="btn primary" data-study="${d.id}" disabled>Study this deck</button>
             <button type="button" class="btn" data-edit="${d.id}">Edit</button>
         </div>
-    </section>`).join("") : `<p class="notice">You don't have any decks yet. Make one to start.</p>`}
+    </section>`).join("") : `<p class="notice">You don't have any decks yet. Press &ldquo;New deck&rdquo; below to choose the words you want to learn.</p>`}
     <div class="summary-line" id="summary" aria-live="polite"></div>
     <button type="button" class="btn primary block" id="start" disabled>Study selected decks</button>
     <p></p>

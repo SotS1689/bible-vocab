@@ -12,12 +12,6 @@ export const DEFAULT_DECK = {
 
 const makeId = () => "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
-function starter() {
-    return [
-        { ...DEFAULT_DECK, id: makeId() + "a", name: "Genesis 1–11: common words", scope: "Gen", from: 1, to: 11, corpusMin: 100, passMin: 3, created: Date.now() },
-        { ...DEFAULT_DECK, id: makeId() + "b", name: "John 1–3", lang: "grk", scope: "Jhn", from: 1, to: 3, corpusMin: 1, passMin: 1, created: Date.now() },
-    ];
-}
 
 const save = () => lsSet("decks", decks);
 
@@ -40,7 +34,7 @@ const clean = (d) => ({
 });
 
 let decks = lsGet("decks", null);
-if (!Array.isArray(decks)) { decks = starter(); lsSet("decks", decks); }
+if (!Array.isArray(decks)) decks = []; // no starter decks
 else decks = decks.filter((d) => d && typeof d === "object").map((d) => clean(d));
 export const Decks = {
     all() { return decks; },
