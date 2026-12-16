@@ -557,8 +557,10 @@ function showCard() {
     if (!session.queue.length) { finishSession(); return; }
     const c = session.queue[0];
     flipped = false;
-    el.className = "card";
+    flipping = false;
+    el.className = "card enter";
     el.style.transform = "";
+    setTimeout(() => el.classList.remove("enter"), 220);
     el.innerHTML = frontHtml(c);
     $("#hint").textContent = "Tap the card to flip it";
     $("#miss").disabled = true;
@@ -568,24 +570,35 @@ function showCard() {
     busy = false;
 }
 
+const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)");
+let flipping = false;
+const FLIP_MS = 150;
+
+/** Turns the card over: it spins edge-on, the other side is swapped in, then it spins back. */
 function flip() {
-    if (busy || !session || !session.queue.length) return;
+    if (busy || flipping || !session || !session.queue.length) return;
     const el = $("#card");
     const c = session.queue[0];
-    if (flipped) {
-        flipped = false;
-        el.innerHTML = frontHtml(c);
-        $("#hint").textContent = "Tap the card to flip it";
-        $("#miss").disabled = true;
-        $("#know").disabled = true;
-        return;
-    }
-    flipped = true;
-    el.innerHTML = backHtml(c);
-    $("#hint").textContent = "Swipe right if you knew it, left if you didn't";
-    $("#miss").disabled = false;
-    $("#know").disabled = false;
-    fillVerse(c, c);
+    const toBack = !flipped;
+    const swap = () => {
+        if (!session || session.queue[0] !== c) { flipping = false; return; }
+        flipped = toBack;
+        el.innerHTML = toBack ? backHtml(c) : frontHtml(c);
+        $("#hint").textContent = toBack ? "Swipe right if you knew it, left if you didn't" : "Tap the card to flip it";
+        $("#miss").disabled = !toBack;
+        $("#know").disabled = !toBack;
+        if (toBack) fillVerse(c, c);
+    };
+    if (REDUCED.matches) { swap(); return; }
+    flipping = true;
+    el.classList.remove("flip-in");
+    el.classList.add("flip-out");
+    setTimeout(() => {
+        swap();
+        el.classList.remove("flip-out");
+        el.classList.add("flip-in");
+        setTimeout(() => { el.classList.remove("flip-in"); flipping = false; }, FLIP_MS);
+    }, FLIP_MS);
 }
 
 function attachSwipe(el) {
