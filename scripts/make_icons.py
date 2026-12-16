@@ -7,7 +7,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "web", "icons")
 os.makedirs(OUT, exist_ok=True)
 FONT = r"C:\Windows\Fonts\times.ttf"
-BLUE, GOLD, PAPER = (43, 76, 126), (232, 190, 80), (246, 244, 239)
+BLUE, GOLD, PAPER = (110, 42, 28), (222, 183, 98), (246, 238, 216)  # oxblood tile, gold alef, vellum alpha
 
 
 def font(size):
@@ -58,6 +58,6 @@ og = Image.new("RGB", (1200, 630), BLUE)
 d = ImageDraw.Draw(og)
 pair(d, 600, 235, 230, 90)
 d.text((600, 470), "Bible Vocab", font=font(96), fill=PAPER, anchor="mm")
-d.text((600, 555), "Free Hebrew and Greek flashcards", font=font(44), fill=(200, 212, 232), anchor="mm")
+d.text((600, 555), "Free Hebrew and Greek flashcards", font=font(44), fill=(226, 205, 160), anchor="mm")
 og.save(os.path.join(OUT, "og.png"))
 print("icons written to", OUT)
