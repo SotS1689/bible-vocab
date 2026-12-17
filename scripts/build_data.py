@@ -336,6 +336,12 @@ def main():
                               "chapters": [chs[c] for c in sorted(chs)], "words": len(words)})
         print(lang, len(lex), "words in dictionary,", sum(l["c"] for l in lex), "occurrences,",
               sum(1 for l in lex if not l["g"]), "without gloss")
+    # keep the Latin books (built by scripts/build_latin.py, which also re-stamps the data version)
+    try:
+        with open(os.path.join(OUT, "books.json"), encoding="utf-8") as fh:
+            out_books += [b for b in json.load(fh)["books"] if b["lang"] == "lat"]
+    except (OSError, ValueError, KeyError):
+        pass
     import hashlib
     h = hashlib.sha1()
     for dp, _dn, fns in sorted(os.walk(OUT)):

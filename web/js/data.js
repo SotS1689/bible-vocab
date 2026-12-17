@@ -90,7 +90,7 @@ export function refText(code, ch, v) {
 }
 
 export function passageLabel(cfg) {
-    if (cfg.scope === "all") return cfg.lang === "heb" ? "the whole Old Testament" : "the whole New Testament";
+    if (cfg.scope === "all") return { heb: "the whole Old Testament", grk: "the whole New Testament", lat: "the whole Vulgate" }[cfg.lang];
     const b = Data.bookInfo(cfg.scope);
     const n = b.chapters.length;
     const from = cfg.from || 1;
@@ -107,7 +107,7 @@ export function cardId(lang, lex, form) {
  * cfg: { lang, scope: "all" | bookCode, from, to,
  *        corpusMin, corpusMax|null   (uses in the whole testament),
  *        passMin, passMax|null       (uses inside the chosen passage; ignored for "all"),
- *        mode: "lex" | "form", names: bool, order: "freq" | "text" }
+ *        mode: "lex" | "form", names: bool, sure: bool (Latin: skip Latin words not reviewed (v=0)), order: "freq" | "text" }
  * Returns an array of card descriptions, in study order.
  */
 export async function buildSelection(cfg, onProgress) {
@@ -123,6 +123,7 @@ export async function buildSelection(cfg, onProgress) {
     if (cfg.scope === "all" && cfg.mode === "lex") {
         lex.forEach((l, i) => {
             if (l.pn && !cfg.names) return;
+            if (cfg.sure !== false && l.v === 0) return; // Latin: only words whose meaning was checked
             if (l.c < cMin || l.c > cMax) return; // whole testament: the passage is the corpus
             cards.push({
                 id: cardId(lang, l), lang, lexIdx: i, lex: l, corpusFreq: l.c, passFreq: l.c,
@@ -160,6 +161,7 @@ export async function buildSelection(cfg, onProgress) {
         c.corpusFreq = c.lex.c;
         c.passFreq = passCount.get(c.lexIdx);
         if (c.lex.pn && !cfg.names) continue;
+        if (cfg.sure !== false && c.lex.v === 0) continue;
         if (c.corpusFreq < cMin || c.corpusFreq > cMax) continue;
         if (cfg.scope !== "all" && (c.passFreq < pMin || c.passFreq > pMax)) continue;
         cards.push(c);

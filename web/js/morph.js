@@ -1,6 +1,8 @@
 // Turns the grammar codes in the data into plain English for the back of a card.
 // Hebrew codes follow OpenScriptures/ETCBC (e.g. "HC/Td/Ncfsa", "HVqp3ms").
 // Greek codes follow Robinson (e.g. "N-NSF", "V-AAI-3S", "V-PAP-NSM").
+// Latin codes are built by scripts/build_latin.py from Stanza's Universal Dependencies features:
+// a part of speech, then labels in any order (e.g. "N-NOM-S-F", "V-PRES-ACT-IND-3S", "V-PERF-PAS-PTC-ACC-S-N").
 
 const GENDER = { m: "masculine", f: "feminine", b: "both genders", c: "common" };
 const NUMBER = { s: "singular", p: "plural", d: "dual" };
@@ -148,6 +150,38 @@ export function decodeGreek(code) {
 }
 const PERSON_G = (c) => G_PERSON[c] || "";
 
+const L_POS = {
+    N: "noun", V: "verb", ADJ: "adjective", PRON: "pronoun", NUM: "number", ADV: "adverb",
+    PREP: "preposition", CONJ: "conjunction", INTERJ: "interjection",
+};
+const L_CODE_POS = {
+    N: "noun", V: "verb", ADJ: "adjective", PRON: "pronoun", DET: "pronoun or determiner", NUM: "number",
+    ADV: "adverb", PREP: "preposition", CONJ: "conjunction", INTJ: "interjection", PART: "particle", X: "",
+};
+const L_LABEL = {
+    NOM: "nominative", GEN: "genitive", DAT: "dative", ACC: "accusative", ABL: "ablative", VOC: "vocative",
+    LOC: "locative", S: "singular", P: "plural", M: "masculine", F: "feminine",
+    PRES: "present", IMPF: "imperfect", FUT: "future", PERF: "perfect", PLUP: "pluperfect",
+    ACT: "active", PAS: "passive",
+    IND: "indicative", SUB: "subjunctive", IMP: "imperative", INF: "infinitive", PTC: "participle",
+    GER: "gerund", GDV: "gerundive", SUP: "supine", COMP: "comparative", SUPER: "superlative", PN: "proper name",
+};
+/** "V-PRES-ACT-IND-3S" -> "verb, present, active, indicative, 3rd person, singular" */
+export function decodeLatin(code) {
+    if (!code) return "";
+    const parts = code.split("-");
+    // The part of speech comes from the dictionary entry (the tagger's guess is not shown, since it can disagree).
+    const hasPerson = parts.some((t) => /^[123][SP]$/.test(t));
+    const out = [];
+    for (const t of parts.slice(1)) {
+        if (/^[123][SP]$/.test(t)) out.push(PERSON[t[0]], t[1] === "S" ? "singular" : "plural");
+        else if (hasPerson && (t === "S" || t === "P")) continue;
+        else if (t === "N") out.push("neuter");   // gender (a part of speech is never in this position)
+        else if (L_LABEL[t]) out.push(L_LABEL[t]);
+    }
+    return join(...out);
+}
+
 const HEB_POS = {
     N: "noun", V: "verb", A: "adjective", P: "pronoun", R: "preposition", C: "conjunction", D: "adverb",
     T: "particle", S: "suffix",
@@ -160,10 +194,12 @@ export function posLabel(lang, lex) {
         return HEB_POS[lex.p] || "";
     }
     if (lex.pn) return "proper name";
+    if (lang === "lat") return L_POS[lex.p] || "";
     return G_POS[lex.p] || "";
 }
 
 /** Plain-English description of a word as it stands in the verse. */
 export function decode(lang, code) {
-    return lang === "heb" ? decodeHebrew(code) : decodeGreek(code);
+    if (lang === "heb") return decodeHebrew(code);
+    return lang === "lat" ? decodeLatin(code) : decodeGreek(code);
 }

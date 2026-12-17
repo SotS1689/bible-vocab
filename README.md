@@ -46,6 +46,7 @@ Status: version 1 built and tested locally (Hebrew OT and Greek NT, both countin
 
 ### 7. Language scope
 - **Version 1**: Hebrew OT and Greek NT.
+- **Latin Vulgate** (added, not yet published): the whole Clementine Vulgate (73 books, deuterocanon included, Vulgate chapter/verse and Psalm numbering) as a third language, `lat`. Built by `scripts/build_latin.py` from a Stanza-tagged copy of the text plus Whitaker's WORDS dictionary (see `data/LICENSES.md` for sources and the licence caveat on the Stanza model). Book ids are "L" + the usual code (`LGen`) so they do not clash with Hebrew Genesis. Latin meanings and lemmas are machine-made and the app says so. Frequencies count the whole Vulgate (OT, deuterocanon and NT together).
 - **Later**: the Septuagint (LXX, Greek OT). Data model is built with a "corpus" field so the LXX drops in without a rewrite.
 - **Aramaic** (parts of Daniel and Ezra): included in the Hebrew OT, marked "Aramaic" on the card. Frequencies are counted separately from Hebrew.
 - **Proper names** (people and places): hidden by default, with a switch to include them.

@@ -8,6 +8,9 @@ import { Game, BADGES, GOAL_CHOICES, levelTitle, levelStart, XP_KNOWN } from "./
 import * as Sync from "./sync.js";
 
 const app = document.getElementById("app");
+// Latin cards: a pre-filled GitHub issue form (nothing is sent from the app itself).
+const reportUrl = (c) => "https://github.com/SotS1689/bible-vocab/issues/new?title=" + encodeURIComponent("Latin card: " + c.lex.l + " (" + c.lex.g + ")") +
+    "&body=" + encodeURIComponent("Word: " + c.lex.l + "\nMeaning shown: " + c.lex.g + "\nForm seen: " + (c.form || "") + "\n\nWhat is wrong, and what should it say?\n");
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = (n) => Number(n).toLocaleString("en-US");
 const plural = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many || one + "s"}`;
@@ -56,7 +59,7 @@ function celebrate(events) {
     }
 }
 
-const TESTAMENT = { heb: "Old Testament", grk: "New Testament" };
+const TESTAMENT = { heb: "Old Testament", grk: "New Testament", lat: "Vulgate" };
 const MAX_DUE_PER_SESSION = 100;
 
 let session = null;     // the study session in progress
@@ -68,7 +71,7 @@ const deckCache = new Map(); // deck id -> { sig, cards }: the words a deck matc
 /* ------------------------------------------------------------------ routing */
 
 const SCREENS = {
-    "/": { title: "Bible Vocab: Hebrew and Greek flashcards", render: renderHome },
+    "/": { title: "Bible Vocab: Hebrew, Greek and Latin flashcards", render: renderHome },
     "/deck": { title: "Edit deck", render: renderEditor },
     "/study": { title: "Studying", render: renderStudy },
     "/summary": { title: "Session finished", render: renderSummary },
@@ -100,8 +103,8 @@ window.addEventListener("hashchange", route);
 
 /* ------------------------------------------------------------------ decks: home screen */
 
-const LANG_NAME = { heb: "Hebrew", grk: "Greek" };
-const sigOf = (d) => JSON.stringify([d.lang, d.scope, d.from, d.to, d.corpusMin, d.corpusMax, d.passMin, d.passMax, d.mode, d.names, d.order]);
+const LANG_NAME = { heb: "Hebrew", grk: "Greek", lat: "Latin" };
+const sigOf = (d) => JSON.stringify([d.lang, d.scope, d.from, d.to, d.corpusMin, d.corpusMax, d.passMin, d.passMax, d.mode, d.names, d.sure, d.order]);
 
 function freqText(d) {
     const t = TESTAMENT[d.lang];
@@ -291,7 +294,9 @@ function editorHtml() {
         <div class="seg" id="lang" role="group" aria-label="Language">
             <button type="button" data-lang="heb" aria-pressed="${d.lang === "heb"}">Hebrew<small>Old Testament</small></button>
             <button type="button" data-lang="grk" aria-pressed="${d.lang === "grk"}">Greek<small>New Testament</small></button>
+            <button type="button" data-lang="lat" aria-pressed="${d.lang === "lat"}">Latin<small>Vulgate &middot; beta</small></button>
         </div>
+        ${d.lang === "lat" ? `<p class="muted small lat-note">Latin lemmas and English meanings are machine-generated (automatic lemmatization matched to Whitaker's dictionary; the deck builder can skip words that could not be double-checked) and may contain errors.</p>` : ""}
     </section>
     <section class="panel">
         <h3>Passage</h3>
@@ -315,6 +320,8 @@ function editorHtml() {
               : `<div class="freq-block"><span class="label">Times used in ${esc(passageLabel(d))}</span>${numRow("pmin", "pmax", d.passMin, d.passMax)}</div>`}
         <label class="choice"><input type="checkbox" id="names" ${d.names ? "checked" : ""}>
             <span>Include names of people and places</span></label>
+        ${d.lang === "lat" ? `<label class="choice"><input type="checkbox" id="sure" ${d.sure ? "checked" : ""}>
+            <span>Only checked words (recommended)<small>Latin meanings are machine-made. Unticking adds words nobody has checked yet, which may be wrong.</small></span></label>` : ""}
     </section>
     <section class="panel">
         <h3>Quiz me on</h3>
@@ -369,6 +376,7 @@ function wireEditor() {
     numberInput("#pmin", "passMin", false); numberInput("#pmax", "passMax", true);
     app.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener("change", () => { d.mode = r.value; refreshSummary(); }));
     $("#names").addEventListener("change", (e) => { d.names = e.target.checked; refreshSummary(); });
+    if ($("#sure")) $("#sure").addEventListener("change", (e) => { d.sure = e.target.checked; refreshSummary(); });
     $("#order").addEventListener("change", (e) => { d.order = e.target.value; });
     $("#per").addEventListener("change", (e) => { d.perSession = Number(e.target.value); });
     $("#save").addEventListener("click", saveDraft);
@@ -500,7 +508,7 @@ function renderStudy() {
 
 const strongs = (k) => k.replace(/^([HG])0*(\d+).*/, "$1$2");
 
-function dirLang(lang) { return lang === "heb" ? 'dir="rtl" lang="he"' : 'lang="grc"'; }
+function dirLang(lang) { return lang === "heb" ? 'dir="rtl" lang="he"' : lang === "lat" ? 'dir="ltr" lang="la"' : 'lang="grc"'; }
 
 function tagsHtml(c) {
     const t = [];
@@ -527,21 +535,21 @@ function freqFacts(c) {
 
 function backHtml(c) {
     const pos = posLabel(c.lang, c.lex);
-    const key = esc(strongs(c.lex.k));
+    const key = c.lang === "lat" ? "" : esc(strongs(c.lex.k));
     let head, extra = "";
     if (c.form !== undefined) {
         head = `<p class="word mid" ${dirLang(c.lang)}>${esc(c.form)}</p>
                 <p class="gloss">${esc(c.lex.g)}</p>
                 <p class="ref-line">from ${`<span ${dirLang(c.lang)}>${esc(c.lex.l)}</span>`}</p>`;
         const parse = decode(c.lang, c.gram);
-        extra = `<li><b>In this verse:</b> &ldquo;${esc(c.eng)}&rdquo;</li>${parse && parse !== pos ? `<li><b>Form:</b> ${esc(parse)}</li>` : ""}`;
+        extra = `${c.eng ? `<li><b>In this verse:</b> &ldquo;${esc(c.eng)}&rdquo;</li>` : ""}${parse && parse !== pos ? `<li><b>Form:</b> ${esc(parse)}</li>` : ""}`;
     } else {
         head = `<p class="word mid" ${dirLang(c.lang)}>${esc(c.lex.l)}</p>
                 <p class="gloss">${esc(c.lex.g)}</p>`;
     }
     return `${tagsHtml(c)}${head}
         <ul class="facts">${extra}${pos ? `<li><b>Part of speech:</b> ${esc(pos)}</li>` : ""}${freqFacts(c)}
-        <li class="muted small">Strong's ${key}</li></ul>
+        ${key ? `<li class="muted small">Strong's ${key}</li>` : `<li class="muted small">Machine-generated: this meaning may be wrong.${c.lang === "lat" ? ` <a href="${esc(reportUrl(c))}" target="_blank" rel="noopener">Report a wrong card</a>` : ""}</li>`}</ul>
         <div id="verse-slot"><p class="verse-ref">Loading verse&hellip;</p></div>`;
 }
 
@@ -665,7 +673,7 @@ function attachSwipe(el) {
             dragging = false;
             if (Math.abs(dx) > 90) { gradeCard(dx > 0, true).then((ok) => { if (!ok) el.style.transform = ""; }); return; }
             el.style.transform = "";
-        } else if (e.type === "pointerup" && Math.abs(e.clientX - sx) < 10 && Math.abs(e.clientY - sy) < 10) {
+        } else if (e.type === "pointerup" && Math.abs(e.clientX - sx) < 10 && Math.abs(e.clientY - sy) < 10 && !(e.target.closest && e.target.closest("a"))) {
             flip();
         }
     };
@@ -856,10 +864,11 @@ async function renderProgress() {
     </section>
     <section class="panel">
         <h3>Use without internet</h3>
-        <p class="muted small">Books you study are saved on this device automatically. To save everything now (about 6 MB of text after compression), choose below.</p>
+        <p class="muted small">Books you study are saved on this device automatically. To save a whole language now, choose below (about 4 MB each for Hebrew and Latin, 1.5 MB for Greek, after compression).</p>
         <div class="row">
             <button type="button" class="btn" data-offline="heb">Save Hebrew OT</button>
             <button type="button" class="btn" data-offline="grk">Save Greek NT</button>
+            <button type="button" class="btn" data-offline="lat">Save Latin Vulgate</button>
         </div>
         <p class="status" id="off-status"></p>
     </section>
@@ -868,6 +877,7 @@ async function renderProgress() {
         <p><strong>Privacy.</strong> Bible Vocab uses Google Analytics to count visits and see which features get used, so the app can be improved. You don't need an account, and nothing you type into the app is collected. Your data will never be sold or given away.</p>
         <p class="small muted">If you choose to sign in with Google to sync, your study progress (cards, points, streak and decks) is stored in your account so it can follow you between devices. Only you can see it, and you can delete it from this screen at any time.</p>
         <p class="small muted"><strong>Word data.</strong> Hebrew and Greek texts, word forms, grammar and the Greek glosses are from <a href="https://www.stepbible.org/" target="_blank" rel="noopener">STEP Bible</a> (STEPBible.org), created by Tyndale House, Cambridge, and licensed <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>; see <a href="https://STEPBible.github.io/STEPBible-Data" target="_blank" rel="noopener">STEPBible-Data</a>. The Hebrew text is the Leningrad Codex, prepared by the <a href="https://github.com/openscriptures/morphhb" target="_blank" rel="noopener">OpenScriptures Hebrew Bible</a> project. Hebrew meanings come from the <a href="https://github.com/openscriptures/HebrewLexicon" target="_blank" rel="noopener">OpenScriptures Hebrew Lexicon</a> (built on Brown-Driver-Briggs and Strong's), with some hand-written glosses and English renderings from the STEPBible text. Prefixes and suffixes were joined to their words, and the NA28 text is used for Greek.</p>
+        <p class="small muted"><strong>Latin.</strong> The Latin text is the <a href="https://ebible.org/find/details.php?id=latVUC" target="_blank" rel="noopener">Clementine Vulgate</a> (1598; public domain) from eBible.org, numbered as in the Vulgate (so the Psalms follow the Vulgate numbering). Words were split and labelled by a <a href="https://stanfordnlp.github.io/stanza/" target="_blank" rel="noopener">Stanza</a> Latin model (trained on the Index Thomisticus Treebank, CC BY-NC-SA 3.0), their dictionary forms were taken from the automatic LASLA-model lemmatization of the Vulgate in <a href="https://github.com/lascivaroma/latin-lemmatized-texts" target="_blank" rel="noopener">latin-lemmatized-texts</a> (annotation CC BY-SA 4.0), and their dictionary entries and English meanings come from <a href="https://github.com/mk270/whitakers-words" target="_blank" rel="noopener">William Whitaker's Words</a> (freely usable by his permission). These steps are done by machine and then reviewed by an AI reviewer, so the Latin section is a <strong>beta</strong>: lemmas, meanings and grammar labels may still contain errors. The Stanza model was trained on a CC BY-NC-SA 3.0 treebank, and the lemmatizer behind the GreLa lemmas on LASLA and PROIEL data reported as CC BY-NC-SA; the GreLa repositories give conflicting licence labels (CC BY / CC BY-SA 4.0).</p>
         <p class="small muted">Free, with no ads. If it helps you, the heart at the top is the way to support it.</p>
     </section>`;
     renderStats();
@@ -908,7 +918,7 @@ async function renderStats() {
     if (!el) return;
     const now = Date.now();
     const c = { learning: 0, young: 0, mature: 0, due: 0 };
-    const by = { heb: 0, grk: 0 };
+    const by = { heb: 0, grk: 0, lat: 0 };
     for (const r of cards) {
         const st = stage(r);
         if (st !== "new") c[st]++;
@@ -923,7 +933,7 @@ async function renderStats() {
             <div class="stat"><b>${fmt(c.learning)}</b>still learning</div>
             <div class="stat"><b>${fmt(c.young + c.mature)}</b>remembered (${fmt(c.mature)} for 3+ weeks)</div>
         </div>
-        <p class="muted small">Hebrew cards: ${fmt(by.heb)}. Greek cards: ${fmt(by.grk)}.${Store.persistent ? "" : " This browser could not use its main storage; progress is kept in a smaller fallback."}</p>`
+        <p class="muted small">Hebrew cards: ${fmt(by.heb)}. Greek cards: ${fmt(by.grk)}. Latin cards: ${fmt(by.lat)}.${Store.persistent ? "" : " This browser could not use its main storage; progress is kept in a smaller fallback."}</p>`
         : `<p class="muted">No progress yet. Pick a passage on the first screen and start a session.</p>`;
 }
 
@@ -983,7 +993,7 @@ async function saveOffline(lang, btn) {
         await Data.saveForOffline(lang, (i, n, name) => {
             st.innerHTML = i < n ? `<span class="spinner"></span> Saving ${esc(name)} (${i + 1} of ${n})…` : "";
         });
-        st.textContent = `${lang === "heb" ? "Hebrew Old Testament" : "Greek New Testament"} saved on this device.`;
+        st.textContent = `${{ heb: "Hebrew Old Testament", grk: "Greek New Testament", lat: "Latin Vulgate" }[lang]} saved on this device.`;
         track("offline_save", { lang });
     } catch (e) {
         st.className = "status err";

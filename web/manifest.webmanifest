@@ -1,7 +1,7 @@
 {
-    "name": "Bible Vocab: Hebrew and Greek flashcards",
+    "name": "Bible Vocab: Hebrew, Greek and Latin flashcards",
     "short_name": "Bible Vocab",
-    "description": "Free flashcards for biblical Hebrew and Greek vocabulary, with spaced repetition. Works offline.",
+    "description": "Free flashcards for biblical Hebrew, Greek and Latin vocabulary, with spaced repetition. Works offline.",
     "start_url": "./",
     "scope": "./",
     "display": "standalone",

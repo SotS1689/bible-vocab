@@ -5,9 +5,9 @@ import { lsGet, lsSet } from "./store.js";
 
 export const DEFAULT_DECK = {
     name: "", lang: "heb", scope: "Gen", from: 1, to: null,
-    corpusMin: 1, corpusMax: null,   // times the word is used in the whole Old / New Testament
+    corpusMin: 1, corpusMax: null,   // times the word is used in the whole Old Testament / New Testament / Vulgate
     passMin: 1, passMax: null,       // times the word is used inside the chosen passage
-    mode: "lex", names: false, order: "freq", perSession: 10,
+    mode: "lex", names: false, sure: true, order: "freq", perSession: 10,
 };
 
 const makeId = () => "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -21,11 +21,11 @@ const clean = (d) => ({
     ...DEFAULT_DECK, ...d,
     // Whitelist every field: a backup file or old storage can hold anything.
     id: /^[\w-]{1,40}$/.test(String(d.id)) ? String(d.id) : makeId(),
-    lang: ENUM(d.lang, ["heb", "grk"], "heb"),
+    lang: ENUM(d.lang, ["heb", "grk", "lat"], "heb"),
     scope: /^([A-Za-z0-9]{2,4}|all)$/.test(String(d.scope)) ? String(d.scope) : "all",
     from: INT(d.from, 1), to: d.to == null ? null : INT(d.to, null),
     mode: ENUM(d.mode, ["lex", "form"], "lex"), order: ENUM(d.order, ["freq", "text"], "freq"),
-    perSession: ENUM(+d.perSession, [5, 10, 15, 20, 30, 50], 10), names: d.names === true,
+    perSession: ENUM(+d.perSession, [5, 10, 15, 20, 30, 50], 10), names: d.names === true, sure: d.sure !== false,
     created: INT(d.created, Date.now(), 0),
     name: String(d.name || "").slice(0, 60),
     corpusMin: Math.max(1, Math.floor(+d.corpusMin) || 1), passMin: Math.max(1, Math.floor(+d.passMin) || 1),

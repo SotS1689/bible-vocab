@@ -39,7 +39,7 @@ export const account = () => {
 // ---- What is trusted from the cloud -------------------------------------------------
 
 const num = (v, dflt, lo = 0, hi = 1e15) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : dflt);
-const validId = (id) => typeof id === "string" && id.length <= 300 && /^(heb|grk):[^/\s]/.test(id);
+const validId = (id) => typeof id === "string" && id.length <= 300 && /^(heb|grk|lat):[^/\s]/.test(id);
 const docId = (id) => encodeURIComponent(id);
 /** A card record, rebuilt field by field, so odd data in the cloud can't do harm. */
 function cleanCard(id, d) {
