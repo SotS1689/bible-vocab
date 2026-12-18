@@ -67,7 +67,10 @@ GLOSS_OVERRIDES = {
     5307: ("to fall", None), 7760: ("to put, place, set", None), 5315: ("soul, life, person", None),
     2320: ("month, new moon", None), 7563: ("wicked", None), 4940: ("clan, family", None), 4421: ("war, battle", None),
     2416: ("living, alive", "חי"), 3220: ("sea", None), 1870: ("way, road", None), 802: ("woman, wife", None),
-    7218: ("head", None), 4057: ("wilderness", None), 520: ("cubit", None),
+    1254: ("to create", "ברא"), 3739: ("to buy, trade", "כרה"), 5780: ("Uz", None), 7189: ("truth", None),
+    8227: ("rock badger; Shaphan", None), 6537: ("to divide", None), 3669: ("Canaanite", None),
+    4888: ("anointing", None), 7641: ("ear of grain", None), 2491: ("slain, pierced", None),
+    8314: ("seraph, fiery serpent", None), 6887: ("to be hostile, vex", None), 7218: ("head", None), 4057: ("wilderness", None), 520: ("cubit", None),
 }
 LEMMA_OVERRIDES = {1419: "גָּדוֹל"}
 
@@ -161,7 +164,7 @@ def hebrew_glosses():
         ov = GLOSS_OVERRIDES.get(int(num))
         if ov and (ov[1] is None or CONS.sub("", lemma) == ov[1]):
             return ov[0], sg[1]
-        letter = re.sub(r"[^A-Za-z]", "", key).lower()
+        letter = re.sub(r"[^A-Za-z]", "", key[1:]).lower()  # the sense letter after the number (H1254A -> "a")
         lc = CONS.sub("", lemma)
         words = strong_words.get("H" + num, set())
         match = [c for c in by_strong.get(num, []) if c[3] == lc]
@@ -169,6 +172,13 @@ def hebrew_glosses():
         if a and a[3] == lc and a not in match:
             match.append(a)
         best, best_score = [], 0
+        a_sense = by_id.get(aug.get(num + letter)) if letter else None
+        if a_sense and a_sense[3] == lc and tokens(a_sense) and overlap(tokens(a_sense), rend):
+            a = a_sense
+            # STEPBible names the exact sense (e.g. H1254A) and the Aug index links that sense to its own
+            # dictionary entry. When that entry's meaning is borne out by how the text translates the word,
+            # use it rather than guessing between homonyms by word overlap.
+            return ", ".join(tokens(a_sense)), sg[1]
         for c in match:
             t = tokens(c)
             o_str, o_ren = overlap(t, words), overlap(t, rend)
@@ -190,7 +200,7 @@ def rg_is_name(seg, ri):
 
 
 def build_hebrew(gloss_for):
-    lex, lex_ix, books, rend, rendfull = [], {}, {}, {}, {}
+    lex, lex_ix, books, rend, rendfull, senses, rend_sense = [], {}, {}, {}, {}, {}, {}
     for fn in ("tahot1.txt", "tahot2.txt", "tahot3.txt", "tahot4.txt"):
         for f in lines(fn):
             m = REF.match(f[0])
@@ -233,6 +243,8 @@ def build_hebrew(gloss_for):
                 lex.append({"k": key, "k0": key0, "l": lemma, "g": gloss, "p": rg[:1], "pn": rg[:2] == "Np",
                             "a": 1 if aram else 0, "c": 0, "r": [book, ch, v]})
             entry = lex[lex_ix[key]]
+            sense_count = senses.setdefault(key, {})
+            sense_count[key0] = sense_count.get(key0, 0) + 1
             if not entry["l"] and lemma:
                 entry["l"] = lemma
             entry["c"] += 1
@@ -243,6 +255,9 @@ def build_hebrew(gloss_for):
             ph = re.sub(r"[<>\[\]]", "", root_eng).strip()
             if ph and len(full) < 60:
                 full[ph] = full.get(ph, 0) + 1
+            ss = rend_sense.setdefault((key, key0), set())
+            if len(ss) < 400:
+                ss.update(w[:5] for w in re.findall(r"[a-z]{3,}", root_eng.lower()))
             st = rend.setdefault(key, set())
             if len(st) < 400:
                 st.update(w[:5] for w in re.findall(r"[a-z]{3,}", root_eng.lower()))
@@ -250,7 +265,15 @@ def build_hebrew(gloss_for):
             eng = re.sub(r"[<>\[\]]", "", eng.replace("/ ", " ").replace("/", " ")).strip()
             books.setdefault(book, []).append([ch, v, lex_ix[key], form, eng, gram.replace("/", "/")])
     for e in lex:
-        gloss, aram = gloss_for(e["k0"], e["l"], rend.get(e["k"], set()))
+        # Words that share a number and letters but are different words (e.g. H1254A "create" and H1254B "be fat")
+        # are one card; give it the meaning of the sense the Bible uses most, not of whichever came first.
+        e["k0"] = max(senses[e["k"]].items(), key=lambda kv: (kv[1], kv[0] == e["k0"]))[0]
+        top = sorted(senses[e["k"]].values(), reverse=True)
+        sr = rend_sense.get((e["k"], e["k0"]), set())
+        # a tie between senses, or no usable translations for this sense: look at the whole card instead
+        if len(top) > 1 and top[0] == top[1] or not sr:
+            sr = rend.get(e["k"], set())
+        gloss, aram = gloss_for(e["k0"], e["l"], sr)
         del e["k0"]
         if CONS.sub("", e["l"]) in ("יהוה", "אדני"):
             e["pn"] = False  # God's names are vocabulary, not "names of people and places"
