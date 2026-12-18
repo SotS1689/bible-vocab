@@ -671,7 +671,7 @@ function attachSwipe(el) {
         el.classList.remove("dragging", "tint-right", "tint-left");
         if (dragging) {
             dragging = false;
-            if (Math.abs(dx) > 90) { gradeCard(dx > 0, true).then((ok) => { if (!ok) el.style.transform = ""; }); return; }
+            if (e.type === "pointerup" && Math.abs(dx) > 90) { gradeCard(dx > 0, true).then((ok) => { if (!ok) el.style.transform = ""; }); return; }
             el.style.transform = "";
         } else if (e.type === "pointerup" && Math.abs(e.clientX - sx) < 10 && Math.abs(e.clientY - sy) < 10 && !(e.target.closest && e.target.closest("a"))) {
             flip();
