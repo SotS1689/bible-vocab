@@ -12,7 +12,10 @@ and STEPBible.org and a link to https://STEPBible.github.io/STEPBible-Data. The 
 the files not be posted elsewhere, so only the derived word lists are published here.
 Changes made: prefixes/suffixes folded into their word; Qere used; words only in other Greek editions left out;
 data split into per-book JSON.
-Not used: TBESH (its header says permission is needed from Online Bible); TTESV (CC BY-NC).
+TBESH (Hebrew brief lexicon): ONLY its one-line "Gloss" column is used (written by Tyndale scholars, CC BY 4.0). Its header says the
+definitions are based on the Online Bible's abridged BDB and need Online Bible's permission, so the "Meaning" column is NOT used.
+STATUS: pending written confirmation from STEPBible that the Gloss column is free to use.
+Not used: TTESV (CC BY-NC).
 
 ## OpenScriptures Hebrew Lexicon, CC BY 4.0
 https://github.com/openscriptures/HebrewLexicon (home page: "licensed under a Creative Commons Attribution 4.0

@@ -33,6 +33,7 @@ SOURCES = {
     "hebrewstrong.xml": "https://raw.githubusercontent.com/openscriptures/HebrewLexicon/master/HebrewStrong.xml",
     "bdb.xml": "https://raw.githubusercontent.com/openscriptures/HebrewLexicon/master/BrownDriverBriggs.xml",
     "lexindex.xml": "https://raw.githubusercontent.com/openscriptures/HebrewLexicon/master/LexicalIndex.xml",
+    "tbesh.txt": RAW + "Lexicons/TBESH - Translators Brief lexicon of Extended Strongs for Hebrew - STEPBible.org CC BY.txt",
     "augindex.xml": "https://raw.githubusercontent.com/openscriptures/HebrewLexicon/master/AugIndex.xml",
 }
 
@@ -67,11 +68,62 @@ GLOSS_OVERRIDES = {
     5307: ("to fall", None), 7760: ("to put, place, set", None), 5315: ("soul, life, person", None),
     2320: ("month, new moon", None), 7563: ("wicked", None), 4940: ("clan, family", None), 4421: ("war, battle", None),
     2416: ("living, alive", "חי"), 3220: ("sea", None), 1870: ("way, road", None), 802: ("woman, wife", None),
+    8104: ("to keep, guard", "שמר"), 5800: ("to abandon, forsake", "עזב"), 7993: ("to throw down, cast", "שלך"),
+    6485: ("to visit, attend to, muster", "פקד"), 2803: ("to think, account, devise", "חשב"),
+    6999: ("to burn as sacrifice", "קטר"), 7535: ("only, except", "רק"), 5158: ("wadi, torrent", "נחל"),
+    6471: ("time, occurrence, step", "פעם"), 4941: ("justice, judgment", "משפט"), 8193: ("lip, language, shore", "שפה"),
     1254: ("to create", "ברא"), 3739: ("to buy, trade", "כרה"), 5780: ("Uz", None), 7189: ("truth", None),
     8227: ("rock badger; Shaphan", None), 6537: ("to divide", None), 3669: ("Canaanite", None),
     4888: ("anointing", None), 7641: ("ear of grain", None), 2491: ("slain, pierced", None),
     8314: ("seraph, fiery serpent", None), 6887: ("to be hostile, vex", None), 7218: ("head", None), 4057: ("wilderness", None), 520: ("cubit", None),
 }
+# Hand-checked glosses for single dictionary cards (key = Strong's number + Hebrew letters); these win over everything.
+LEX_OVERRIDES = {
+    'H3003:יבש': 'Jabesh-gilead', 'H7433:רמת': 'Ramoth-gilead', 'H1294:ברכה': 'Beracah', 'H3818:לאעמי': 'Lo-ammi',
+    'H1166:בעל': 'to rule, marry', 'H2859:חתן': 'father-in-law',
+    'H6310:פה': 'mouth',
+    'H6635:צבא': 'army, host',
+    'H0834:כאשר': 'as, when',
+    'H7126:קרב': 'to draw near, offer',
+    'H7130:קרב': 'midst, inner part',
+    'H7704:שדה': 'field',
+    'H7451:רעה': 'evil, disaster',
+    'H1984:הלל': 'to praise, boast',
+    'H3426:יש': 'there is',
+    'H3588:כיאם': 'but, except, unless',
+    'H0518:כיאם': 'but, except',
+    'H5922:על': 'upon, over, against',
+    'H3206:ילד': 'child, boy',
+    'H1486:גורל': 'lot',
+    'H1397:גבר': 'man, mighty man',
+    'H7585:שאול': 'Sheol, grave',
+    'H1115:בלתי': 'not, except',
+    'H6381:פלא': 'to be wonderful',
+    'H7043:קלל': 'to be light, to curse',
+    'H4210:מזמור': 'psalm',
+    'H5488:סוף': 'reeds, Red Sea',
+    'H4294:מטה': 'rod, tribe',
+    'H7626:שבט': 'rod, tribe',
+    'H4150:מועד': 'appointed time, meeting',
+    'H1540:גלה': 'to uncover, go into exile',
+    'H2342:חול': 'to writhe, tremble',
+    'H7368:רחק': 'to be far',
+    'H0539:אמן': 'to believe, be faithful',
+    'H7999:שלם': 'to be complete, repay',
+    'H1431:גדל': 'to be great, grow',
+    'H3513:כבד': 'to be heavy, honour',
+    'H7225:ראשית': 'beginning, first',
+    'H4284:מחשבה': 'thought, plan',
+    'H7070:קנה': 'reed, stalk',
+    'H2403:חטאת': 'sin, sin offering',
+    'H3899:לחם': 'bread, food',
+    'H3881:לוי': 'Levite',
+    'H5984:עמוני': 'Ammonite',
+    'H1425:גדי': 'Gadite',
+    'H3778:כשדים': 'Chaldeans',
+    'H0341:איב': 'enemy',
+}
+
 LEMMA_OVERRIDES = {1419: "גָּדוֹל"}
 
 OT = [("Gen", "Genesis"), ("Exo", "Exodus"), ("Lev", "Leviticus"), ("Num", "Numbers"), ("Deu", "Deuteronomy"),
@@ -110,6 +162,19 @@ def lines(name):
 
 NS = "{http://openscriptures.github.com/morphhb/namespace}"
 CONS = re.compile("[^\u05d0-\u05ea]")
+
+
+def tbesh_glosses():
+    """Tyndale House's one-line glosses for each extended Strong's sense (STEPBible TBESH, CC BY 4.0).
+    Only the Gloss column is used; the Meaning column comes from the Online Bible's abridged BDB."""
+    out = {}
+    with open(os.path.join(SRC, "tbesh.txt"), encoding="utf-8-sig") as fh:
+        for l in fh:
+            f = l.rstrip("\n").split("\t")
+            if len(f) >= 7 and re.match(r"^H\d+[a-zA-Z]?$", f[0]) and f[1].split():
+                d = f[1].split()[0].upper()
+                out[d] = f[6].split(":")[0].strip()
+    return out
 
 
 def hebrew_glosses():
@@ -199,6 +264,12 @@ def rg_is_name(seg, ri):
     return seg[:2] == "Np"
 
 
+TB = {}
+
+
+KEEP_CAPS = {"God", "Lord", "LORD", "Most", "Almighty", "Passover", "Sabbath", "Sheol", "Satan", "Belial", "Selah", "YHWH/God"}
+
+
 def build_hebrew(gloss_for):
     lex, lex_ix, books, rend, rendfull, senses, rend_sense = [], {}, {}, {}, {}, {}, {}
     for fn in ("tahot1.txt", "tahot2.txt", "tahot3.txt", "tahot4.txt"):
@@ -274,6 +345,33 @@ def build_hebrew(gloss_for):
         if len(top) > 1 and top[0] == top[1] or not sr:
             sr = rend.get(e["k"], set())
         gloss, aram = gloss_for(e["k0"], e["l"], sr)
+        if not gloss and rendfull.get(e["k"]):
+            gloss = max(rendfull[e["k"]].items(), key=lambda kv: kv[1])[0]  # as before: how the text renders it
+        ov = GLOSS_OVERRIDES.get(int(re.sub(r"\D", "", e["k0"])))
+        if not (ov and (ov[1] is None or CONS.sub("", e["l"]) == ov[1])):
+            n0 = int(re.sub(r"\D", "", e["k0"]))
+            sense = e["k0"][-1].upper() if e["k0"][-1].isalpha() else ""
+            tg = next((TB[t] for t in (e["k0"].upper(), "H%d%s" % (n0, sense), "H%04d%s" % (n0, sense)) if t in TB), "")
+            if tg and not tg.startswith("["):
+                tg = re.sub(r"^to to ", "to ", tg)
+                if e["pn"]:
+                    # place names come as "(Mount) Hor" or with a quoted meaning: keep just the name, else the old gloss
+                    tg = re.sub(r"^\([^)]*\)[\s-]*", "", tg)
+                    tg = gloss if ("`" in tg or not tg[:1].isupper()) and gloss else tg
+                # people-words (Ammonite, Levite...) are labelled with the ancestor's or place's name; keep the old word
+                if re.search(r"(ite|ites|ian|ians|ean|eans)$", gloss.lower()) and not re.search(r"(ite|ites|ian|ians|ean|eans)$", tg.lower()):
+                    tg = gloss
+                if not e["pn"] and tg[:1].isupper() and not gloss[:1].isupper() and tg.split()[0] not in KEEP_CAPS:
+                    tg = tg[0].lower() + tg[1:]
+                if gloss[:1].isupper() and tg[:1].islower() and " " not in tg and " " not in gloss and "," not in gloss:
+                    tg = tg[0].upper() + tg[1:]  # a one-word name or people-word stays capitalised
+                from_tb = tg != gloss
+                gloss = tg
+                if from_tb and not (gloss.startswith(("to ", "be "))):
+                    e["noto"] = True
+        if e["k"] in LEX_OVERRIDES:
+            gloss = LEX_OVERRIDES[e["k"]]
+            e["noto"] = not gloss.startswith("to ")
         del e["k0"]
         if CONS.sub("", e["l"]) in ("יהוה", "אדני"):
             e["pn"] = False  # God's names are vocabulary, not "names of people and places"
@@ -281,7 +379,8 @@ def build_hebrew(gloss_for):
             gloss = max(rendfull[e["k"]].items(), key=lambda kv: kv[1])[0]  # how the text itself renders it
         if e["pn"] and "," in gloss:
             gloss = gloss.split(",")[0].strip()
-        if e["p"] == "V" and gloss and not gloss.startswith("to "):
+        noto = e.pop("noto", False)
+        if e["p"] == "V" and gloss and not gloss.startswith("to ") and not noto:
             gloss = "to " + gloss
         e["g"] = gloss
         if aram:
@@ -339,6 +438,7 @@ def write(path, obj):
 def main():
     if "--fetch" in sys.argv:
         fetch()
+    TB.update(tbesh_glosses())
     glosses = hebrew_glosses()
     out_books = []
     for lang, folder, names, (lex, books) in (
